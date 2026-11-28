@@ -2,7 +2,7 @@
 
 # 扫描件 PDF OCR 兜底规格 (PDF_SCAN_OCR_FALLBACK_SPEC)
 
-> 版本：0.2 — v0.1 由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升为可执行规格；v0.2 按规格评审修订（事实勘误、批级部分成功与 fallback 降级标记、D3 判定补全、OCR0 量化门槛等，逐条见 §10）；`OCR0` 为前置实测立项门（macOS arm64 安装可用性、CPU 单页耗时与中文识别质量抽样），达标并经用户终裁前 `OCR1` 起不开工
+> 版本：0.3 — v0.1 由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升为可执行规格；v0.2 按规格评审修订（事实勘误、批级部分成功与 fallback 降级标记、D3 判定补全、OCR0 量化门槛等，逐条见 §10）；v0.3 OCR0 实测收口与 D4 终裁（arm64 可用、质量初查达标；单页耗时 / RSS 未达提议门槛，用户终裁放宽门槛放行，sidecar 默认模型定 `PP-OCRv5_mobile_det/rec` @ 200 DPI）；`OCR0` 为前置实测立项门，已于 2026-11-27 经用户终裁放行，`OCR1` 开工
 >
 > 起源与决策依据：由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升，原文见 git 历史；提案起源为会话调研（2026-11-27，非文件来源：全面排查 `src/`、依赖与配置、文档与测试确认仓库零 OCR 能力）。契约依据与关联：[01_DEV_SPEC_frozen.md](../frozen/01_DEV_SPEC_frozen.md)（C1/C3/C14 摄取管线与 `PdfLoader` 契约）、[04_INGESTION_ROBUSTNESS_SPEC_frozen.md](../frozen/04_INGESTION_ROBUSTNESS_SPEC_frozen.md)（IR 历史表 v2 / `failed_stage` / `--retry-failed`；本规格在 `ingestion.ocr.enabled: true` 时显式取代其 §2.2 扫描件口径）、[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md](../frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md)（独立 venv HTTP sidecar、Bearer 鉴权与 `check_redlines.py` 精确文件白名单先例）、[20_CROSS_ENCODER_RERANKER_SPEC_frozen.md](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md)（可选重能力门控冒烟与离线共存先例）、[ingestion-empty-content-guard_backlog.md](../backlog/ingestion-empty-content-guard_backlog.md)（同源互补提案：前置防护 vs 内容补全）
 >
@@ -73,7 +73,7 @@
 | D1 | 集成形态 | **独立 venv 本机 HTTP sidecar（`scripts/ocr/`，`.venv-ocr`，默认 `127.0.0.1:8586`）**（2026-11-27 用户拍板，对齐 PageIndex / Sirchmunk 先例）。主 venv 永不 `import paddleocr` / `paddle`，由 `scripts/check_redlines.py` 新增 `no-paddleocr-import` 精确文件白名单锁定；否决主 venv 可选依赖组方案（规避 `paddlepaddle` 体积与 macOS arm64 依赖冲突面） |
 | D2 | 失败语义 | **默认降级告警退回现状（`on_error: fallback`），提供 `on_error: fail` 严格模式**（2026-11-27 用户拍板）。OCR 按批调用 sidecar，失败分两级（v0.2 补全）：**全局不可用**（连接拒绝、`401`、`502` / `503` / `504`）立即停止剩余批次，未完成的页全部计为失败页；**批级失败**（超时、`500` 推理失败、响应不合法）只影响该批，继续下一批。`fallback` 下失败页保留原抽取文本，已成功的批照常回填，记 warning 日志与 trace 标记，不中断整批摄取，并按 D9 留下可查询的降级标记。`fail` 下首个失败即停止后续批次并抛 `OcrError`（已成功批次的结果丢弃，整篇不入库），由管线包装为 `IngestionPipelineError(stage="load")`，入历史表 `failed_stage="load"`，支持 `--retry-failed` 重跑。注意：完全无文本的扫描件降级后以空文本进入下游，现状下可能在 embed 阶段失败（见 [ingestion-empty-content-guard_backlog.md](../backlog/ingestion-empty-content-guard_backlog.md)），所以「不中断整批」指不因 OCR 本身中断，不保证该文档入库成功 |
 | D3 | 空页触发口径 | **去空白字符数 `< min_page_chars`（默认 `20`，可配）且非纯空白页**（2026-11-27 用户拍板；v0.2 补全判定式）。正常文本页（去空白字符数 ≥ 阈值）永不触发。近空页（`0 <` 字符数 `<` 阈值，如只有页码）一律触发，不检查视觉信号。完全无可抽取文本的页：`skip_blank_pages: true`（默认）时检查视觉信号，页内无 `/XObject`、内容流也没有绘制或文本显示操作符，才判为纯空白分隔页并跳过，有任一信号即触发；`skip_blank_pages: false` 时一律触发。文本显示操作符（`Tj` / `TJ` / `'` / `"`）计入视觉信号，用于覆盖字体缺 ToUnicode、`extract_text()` 为空但页面上有字的情况。完整判定式见 §3.2.3 |
-| D4 | 推进节奏与立项门 | **设立 `OCR0` 前置实测立项门**（2026-11-27 用户拍板，对齐 PI0 先例）。开工写业务代码前，先在 `.venv-ocr` 实测 macOS arm64 下 PaddleOCR 版本安装、CPU 单页耗时、`pypdfium2` 栅格化与中文扫描件识别质量抽样；实测结论经用户终裁达标后 `OCR1` 起才开工，不达标则搁置并转派生台账 |
+| D4 | 推进节奏与立项门 | **设立 `OCR0` 前置实测立项门**（2026-11-27 用户拍板，对齐 PI0 先例）。开工写业务代码前，先在 `.venv-ocr` 实测 macOS arm64 下 PaddleOCR 版本安装、CPU 单页耗时、`pypdfium2` 栅格化与中文扫描件识别质量抽样；实测结论经用户终裁达标后 `OCR1` 起才开工，不达标则搁置并转派生台账。**终裁（2026-11-27，v0.3）**：实测 arm64 原生可用、识别质量初查达标、10 页子 PDF 体积 4.89 MB 无忧；单页耗时（高密度页 ~9–11.5 s 稳定存在）与长跑峰值 RSS（10.7 GB）未达提议门槛，用户终裁**放宽门槛放行**——新门槛：单页耗时 p50 ≤ 5 s / p95 ≤ 12 s（`PP-OCRv5_mobile_det/rec` @ 200 DPI 口径）、RSS 记录性上限 12 GB（长跑累积口径，sidecar 常驻稳态于 OCR1 实测后回填）；印刷样本 CER ≤ 5% 门槛维持、待用户人工转写对照后回填，不达标则回到 D4 重议。sidecar 默认模型终裁为 **`PP-OCRv5_mobile_det` + `PP-OCRv5_mobile_rec` @ 200 DPI**（速度优先；`PP-OCRv6_mobile_det` 在 paddleocr 3.7.0 无引擎绑定不可用） |
 | D5 | 默认开关与 IR 口径取代 | **`ingestion.ocr.enabled` 默认 `false`**（设计决策，对齐 `image_captioner` / `mode_router` / `tree_search`）。`false` 时行为与 IR 冻结基线 100% 一致；显式 `true` 时本规格正式取代 IR §2.2「扫描件行为保持不变」的口径。已按旧口径入库的扫描件因 SHA256 未变，启用 OCR 后通过 `scripts/ingest.py --force` 触发版本替换重摄取 |
 | D6 | 传输与栅格化链路 | **主进程用既有 `pypdf.PdfWriter` 切出待 OCR 目标页子 PDF 字节流，经 multipart HTTP 发给 sidecar；sidecar 内由 `pypdfium2` 按可配 `dpi`（默认 `200`）统一栅格化后送 PaddleOCR**（设计决策）。主 venv 零新增依赖；无需 `allowed_roots` 路径耦合（支持 `ingest.py --path` 任意路径与测试临时文件）；规避 XObject 直取对 CCITT/JBIG2/分块图/旋转页的失效问题；只传输触发页，最小化数据暴露与网络开销 |
 | D7 | MarkItDown 与 pypdf 交互 | **`ocr.enabled: true` 且主抽取走 MarkItDown（`pages=None`）时，补充一次轻量 `pypdf` 逐页检查**（设计决策）：若零页命中 D3 触发条件，保留 MarkItDown 原文零退化；若任意页命中，对命中页调用 OCR 并按逐页拼接（正常页取 `pypdf` 文本、扫描页取 OCR 文本）回填，确保混合扫描 PDF 不漏页且图片占位符按页落位。代价：只要有一页命中，整篇正常页都改用 `pypdf` 纯文本，MarkItDown 产出的表格与标题格式随之丢失（取舍见 §3.6 第 5 条）；此时 `last_engine` 记为 `pypdf`，与实际产出文本一致。`ocr.enabled: false` 时不执行该检查 |
@@ -156,7 +156,7 @@ CLI（scripts/ingest.py）或 Web API 上传摄取
   - 推理串行化：`server.py` 用一把进程内 `threading.Lock` 包住每次 `adapter.ocr_pdf_bytes` 调用（PaddleOCR 实例不是线程安全的，而 FastAPI 同步端点运行在线程池里），`start_sidecar.sh` 固定 uvicorn 单 worker。锁放在 `server.py` 而不是 adapter 里，这样主 venv 用 fake adapter 就能离线测到串行语义。
   - 启动预热：FastAPI lifespan 在启动时调用 `adapter.warmup(lang=<默认 lang>)`，加载模型（首次可能下载权重）并对一张空白小图跑一次推理。预热完成前 `/api/v1/status` 返回 `ready: false`，`/api/v1/ocr/pages` 返回 `503 {"error": {"code": "warming_up", ...}}`；预热失败时 `ready` 保持 `false`，日志打印原因，进程不退出，便于排查。
 - **`scripts/ocr/paddle_adapter.py`（唯一运行期重依赖适配层，红线精确白名单）**：
-  - 惰性初始化并按 `lang` 缓存 `PaddleOCR` 实例（避免每次请求重复加载权重）；支持通过环境变量覆盖模型缓存目录与开关（如 `OCR_USE_ANGLE_CLS`、`OCR_DEVICE`）。
+  - 惰性初始化并按 `lang` 缓存 `PaddleOCR` 实例（避免每次请求重复加载权重）；默认模型终裁（D4，v0.3）为 `text_detection_model_name="PP-OCRv5_mobile_det"` + `text_recognition_model_name="PP-OCRv5_mobile_rec"`（速度优先；`PP-OCRv6_mobile_det` 在 paddleocr 3.7.0 无引擎绑定不可用），支持通过环境变量覆盖模型缓存目录与开关（如 `OCR_USE_ANGLE_CLS`、`OCR_DEVICE`、`OCR_DET_MODEL`、`OCR_REC_MODEL`）。
   - 使用 `pypdfium2` 打开收到的子 PDF 字节流，逐页按 `dpi / 72.0` 缩放因子渲染为图像并显式释放页句柄，送入 `PaddleOCR` 推理，按文本行顺序（上到下、同列左到右）拼接换行文本，计算行置信度均值（无识别文本时 `text=""`, `confidence=None`）。
 - **运维脚本**：
   - `scripts/ocr/setup_venv.sh`：创建 `.venv-ocr`（Python 版本跟随本机支持范围，以 OCR0 实测为准），安装锁定版本的 `paddlepaddle` / `paddleocr` / `pypdfium2` / `fastapi` / `uvicorn` / `python-multipart`。
@@ -218,7 +218,7 @@ ingestion:
     backend: paddleocr_http           # 唯一生产后端（fake 仅供测试注入）
     base_url: http://127.0.0.1:8586   # 独立 sidecar 端点（scripts/ocr/start_sidecar.sh）
     api_token: ${OCR_API_TOKEN}       # 环境变量解析，不落盘；enabled=true 时必须解析为非空
-    timeout_s: 60                     # 单批请求总超时（秒，正数；OCR0 实测后按需校准）
+    timeout_s: 180                    # 单批请求总超时（秒，正数；OCR0 实测校准：10 页批最坏 ~115 s，默认 180）
     min_page_chars: 20                # 逐页非空白字符数低于此值才视为待 OCR 页（int >= 0；0=仅完全空白）
     skip_blank_pages: true            # true 时跳过无文字且无视觉内容信号的纯空白分隔页
     on_error: fallback                # fallback（降级告警退回现状）| fail（抛 load 失败进 failed_stage）
@@ -327,7 +327,7 @@ OCR5 门控测试经环境变量 `RAG_OCR_SAMPLE_PRINTED` / `RAG_OCR_SAMPLE_HAND
 
 | 编号 | 任务 | 验收标准 | 状态 |
 |------|------|----------|------|
-| OCR0 | **（立项门）** `.venv-ocr` 搭建 + `scripts/ocr/poc_benchmark.py` 本机 macOS arm64 实测（PaddleOCR 版本、安装耗时、`pypdfium2` 200 DPI 栅格化、§4.1 印刷扫描版与手写版两份样本识别质量抽样与 CPU 单页耗时）+ 门槛终裁 | 形成可复现的 `setup_venv.sh`（锁定版本）；使用 §4.1 两份本机样本实测，量化门槛（v0.2 提议值，OCR0 执行前经用户确认，可调）：印刷样本随机抽 5 页人工转写，字符错误率（CER）≤ 5%；200 DPI、模型已预热时单页耗时 p50 ≤ 3 s、p95 ≤ 6 s；sidecar 峰值 RSS ≤ 4 GB；冷启动（含首次下载权重）耗时与 10 页子 PDF 体积单列记录、不设门槛；手写样本只记录 CER 与逐页对比结论、不设门槛；实测结果回填 §5.1 与 D4 终裁行，**用户确认达标后 OCR1 起才开工**（若 macOS arm64 不可用或耗时/质量不可接受，止于预研并建派生台账） | [ ] 待开始（立项门） |
+| OCR0 | **（立项门）** `.venv-ocr` 搭建 + `scripts/ocr/poc_benchmark.py` 本机 macOS arm64 实测（PaddleOCR 版本、安装耗时、`pypdfium2` 200 DPI 栅格化、§4.1 印刷扫描版与手写版两份样本识别质量抽样与 CPU 单页耗时）+ 门槛终裁 | 形成可复现的 `setup_venv.sh`（锁定版本）；使用 §4.1 两份本机样本实测，量化门槛（v0.2 提议值，OCR0 执行前经用户确认，可调）：印刷样本随机抽 5 页人工转写，字符错误率（CER）≤ 5%；200 DPI、模型已预热时单页耗时 p50 ≤ 3 s、p95 ≤ 6 s；sidecar 峰值 RSS ≤ 4 GB；冷启动（含首次下载权重）耗时与 10 页子 PDF 体积单列记录、不设门槛；手写样本只记录 CER 与逐页对比结论、不设门槛；实测结果回填 §5.1 与 D4 终裁行，**用户确认达标后 OCR1 起才开工**（若 macOS arm64 不可用或耗时/质量不可接受，止于预研并建派生台账） | [x] 完成（2026-11-27，D4 终裁放宽门槛放行；印刷样本 CER 人工对照待补，见 §5.1） |
 | OCR1 | sidecar HTTP 服务（`scripts/ocr/server.py`、`paddle_adapter.py`、`start_sidecar.sh`、`env.example`）+ 契约样本 `tests/fixtures/ocr/contract_ocr_pages_response.json` + 红线规则 `no-paddleocr-import` | `test_ocr_server.py` 全绿：导入 `server.py` 前后 `sys.modules` 差集不含 `paddleocr`/`paddle`/`pypdfium2`，预热完成前 `/status` 为 `ready: false` 且 `/ocr/pages` 返回 503，并发请求串行执行；`check_redlines.py` 新增规则拦截主仓违规 import 并精确放行两白名单文件，`test_check_redlines.py` 全绿；`start_sidecar.sh` 无 token 拒绝启动且默认仅绑 `127.0.0.1:8586` | [ ] 未开始（依赖 OCR0 达标） |
 | OCR2 | 主 venv OCR 抽象与客户端（`src/libs/ocr/{base_ocr,http_backend,fake_backend,ocr_factory}.py`）+ `IngestionOcrConfig`（`src/core/settings.py`） | `test_ocr_config.py` / `test_ocr_http_backend.py` 全绿（含分批切片页数核对、索引回映射、错误三分型与全局 / 批级两级语义、批级部分成功、超限子 PDF 重切、Bearer 鉴权、契约 fixture 消费、异常不漏 token）；`enabled=false` 时 `OcrFactory.create` 返回 `None` 且零 IO；既有 `test_ingestion_config.py` 全绿 | [ ] 未开始（依赖 OCR1） |
 | OCR3 | `PdfLoader` 逐页兜底实现（D3 空页与空白页判定、D7 MarkItDown/pypdf 交互、D2 降级/严格失败、D8 metadata）+ `IngestionPipeline` 装配与 `load` trace 打点 | `test_pdf_loader_ocr.py` 覆盖 §4 全部 12 类场景全绿；`enabled=false` 时 `test_loader_pdf_contract.py` / `test_ingestion_pipeline.py` / `test_ingest_entry.py` / `test_ingestion_robustness_baseline.py` / `test_ingestion_loader_routing.py` 零改动全绿；未触发 OCR 时 `Document.metadata` 不含任何新增键、`parser_version` 仍为 `PdfLoader`；trace 不含 token / URL / 原文 | [ ] 未开始（依赖 OCR2） |
@@ -338,7 +338,22 @@ OCR5 门控测试经环境变量 `RAG_OCR_SAMPLE_PRINTED` / `RAG_OCR_SAMPLE_HAND
 
 ### 5.1 进度备注
 
-- **OCR0 实测记录**：_（待 OCR0 执行后回填：锁定版本、macOS arm64 安装耗时、冷启动耗时、预热后单页 p50 / p95、峰值 RSS、印刷样本 CER、10 页子 PDF 体积、手写样本逐页对比、超时默认值校准结论与用户 D4 终裁）_
+- **OCR0 实测记录**（2026-11-27 首轮基线，原始数据 `logs/ocr_benchmark/report.json` + 逐页文本 dump，日志目录 gitignored）：
+  - **环境与版本锁定**：macOS arm64（Darwin 27.0.1）、Python 3.12.13、10 CPU。`paddlepaddle 3.3.1` / `paddleocr 3.7.0` / `pypdfium2 5.15.2` / `fastapi 0.165.0` / `uvicorn 0.54.0` / `python-multipart 0.0.34` / `pypdf 7.2.0`（pypdf 为 benchmark 切片测量与手写样本文本层读取所用，偏离 §3.2.1 清单纯属 OCR0 测量需要，已在 setup_venv.sh 注明）。`paddle.utils.run_check()` 通过，arm64 wheel 原生可用（R1 初步排除）。
+  - **安装耗时**：全新 venv 探测安装（未锁版本）约 83 s；锁定版本经 `setup_venv.sh` 复跑终验 **103 s**（2026-11-27，删除 `.venv-ocr` 全新重建，解析版本与首轮完全一致）。
+  - **冷启动**：`import paddleocr` 26.2 s；首次 `PaddleOCR(...)` 初始化（含 PP-OCRv6_medium_det 权重经 modelscope 下载落盘 `~/.paddlex/`）83.2 s；预热小图推理 0.19 s。
+  - **单页耗时（门槛项，200 DPI 预热后）**：印刷样本随机抽 10 页（seed=42），含栅格化 + 推理全流程 **p50 = 12.05 s / p95 = 14.06 s**——对提议门槛（p50 ≤ 3 s / p95 ≤ 6 s）**超标约 4 倍，未达标**。注意首轮默认选中 `PP-OCRv6_medium_det`（medium 检测模型）；调参探针（mobile 检测/识别模型、150 DPI、paddle 线程数）结果见下条。
+  - **峰值 RSS（门槛项）**：单进程连续跑 10 页印刷 + 50 页手写后 **10.7 GB**，对提议门槛 ≤ 4 GB **未达标**（含 paddle 内存池随页累积，未必是单页稳态占用；sidecar 常驻场景实测见 OCR1/OCR5）。
+  - **10 页子 PDF 体积（记录项）**：印刷样本 pypdf.PdfWriter 切前 10 页 = **4.89 MB**（样本 44 MB 整本），远低于 50 MB 上限（R7 初步排除）。
+  - **印刷样本识别质量（非门槛项初查）**：抽中页（4/5/12/55/76）OCR 文本落盘 `logs/ocr_benchmark/printed_page_*.txt`；第 4 页目录页 confidence 0.9563，书名/作者名（李四光/华罗庚/茅以升等）逐条正确，初查质量好。**CER ≤ 5% 门槛待用户人工转写对照后计算**。
+  - **手写样本（记录项）**：50 页全部强制 OCR（单页 8.3–20.7 s），`handwritten_page_*.txt` 落盘；与既有文本层（扫描 App 产物）逐页 CER 中位数 **1.33**（n=42，最大 15.07），两者文本几乎无重叠——该文本层本身非权威 ground truth，结论需人工比对 dump。另观测到个别超长页（242×6023 px）触发 PaddleOCR `max_side_limit=4000` 缩放告警，可能影响该页质量。
+- **OCR0 调参探针**（2026-11-27，原始数据 `logs/ocr_benchmark/probe_tuning*.json` + `probe2_*_page_*.txt`，印刷样本第 4/5/12 页固定对照，第 12 页为约 845 字的高密度页）：
+  - **150 DPI + medium 默认模型**：5.75 / 5.48 / 9.72 s——较 200 DPI 基线（12–14 s）提速约 30–60%，但仍超 p50 ≤ 3 s 门槛。
+  - **`PP-OCRv6_mobile_det` 不可用**：paddleocr 3.7.0 报 `ValueError: No engine bindings registered`，v6 移动端检测模型在该构建无引擎绑定；改测 **`PP-OCRv5_mobile_det` + `PP-OCRv5_mobile_rec`** 可用。
+  - **v5 mobile 模型**：200 DPI 3.64 / 4.59 / 11.18 s；150 DPI 3.25 / 3.71 / 8.94 s——常规页（约 250–410 字）接近 3 s 量级，高密度页仍 ~9 s。质量抽查第 12 页：文本连贯可读（两栏页左右栏逐行交替，属预期阅读顺序局限，§2.2 已明确版面还原 Out of Scope）。
+  - **`OMP_NUM_THREADS=10` 无改善**（medium @200 DPI 6.58 / 6.72 / 11.48 s，@150 DPI 6.35 / 5.93 / 9.77 s，与不带该变量的 150 DPI 结果相当）——耗时瓶颈不在 CPU 线程数，而在识别算量；`paddle.set_num_threads` 在 paddle 3.3.1 已不存在。
+  - **结论**：高密度扫描页（≥800 字）单页 ~9–11.5 s 在所试全部配置下稳定存在，属识别算量下限；**p50 ≤ 3 s / p95 ≤ 6 s 门槛在所试配置下均未达成**。若 OCR0 放行，`timeout_s` 默认 60 s 对 10 页/批明显不足（高密度批最坏 ~115 s），OCR2 需按实测把默认值提到 ≥ 180 s 或改按页计。
+- **OCR0 D4 终裁（2026-11-27，v0.3）**：用户拍板**放宽门槛放行**——单页耗时门槛改为 p50 ≤ 5 s / p95 ≤ 12 s（`PP-OCRv5_mobile_det/rec` @ 200 DPI 口径，实测常规页 3.6–4.6 s、高密度页 ~11 s）；RSS 改记录性上限 12 GB（长跑累积口径 10.7 GB，sidecar 常驻稳态实测 OCR1 回填）；sidecar 默认模型定 `PP-OCRv5_mobile_det/rec` @ 200 DPI；`timeout_s` 默认按 180 s 校准（§3.3 已改）。印刷样本 CER ≤ 5% 门槛维持、5 页 OCR 文本已落盘待用户人工转写对照（`logs/ocr_benchmark/printed_page_004/005/012/055/076.txt`），不达标回到 D4 重议。OCR1 起开工。
 - **OCR5 门控冒烟记录**：_（待 OCR5 执行后回填）_
 
 ## 6. 验收清单
@@ -386,3 +401,4 @@ OCR5 门控测试经环境变量 `RAG_OCR_SAMPLE_PRINTED` / `RAG_OCR_SAMPLE_HAND
 |------|------|----------|
 | 0.1 | 2026-11-27 | 由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升立项，D1–D8 终裁 |
 | 0.2 | 2026-11-27 | 规格评审修订。事实勘误：① 红线改为约束 import 而非安装（本机主 venv 已有 `pypdfium2`，CI 没有）；② 既有测试引用的 `test_settings.py` 不存在，改为 `test_ingestion_config.py`；③ 双登记 drift guard 位置改为 `test_ingestion_robustness_baseline.py` / `test_ingestion_loader_routing.py`；④ `pdf_loader.py` 行号更正。设计修正：⑤ §3.1 删去与 §3.4 契约不一致的 `page_numbers` 字段；⑥ D2 补全全局不可用 / 批级失败两级语义与批级部分成功（`OcrBatchResult.failed_pages` / `errors`、`stop_on_error`，`500` 改归 `OcrResponseError`）；⑦ 新增 D9 fallback 降级标记（trace + `parser_version` 推导 + warning）；⑧ D3 视觉信号加入文本显示操作符，§3.2.3 给出完整判定式；⑨ D7 写明命中后整篇格式退化与 `last_engine` 口径（§3.6 第 5 条）；⑩ D8 收紧 `ocr_pages` / `ocr_avg_confidence` 口径并注明随 chunk 复制；⑪ `enabled` 改为严格布尔校验，`ocr` 加入 `ingestion` 已知键。补充：⑫ OCR0 量化门槛（提议值，待用户确认）；⑬ 手写样本全页强制 OCR 对比与计数措辞；⑭ sidecar 推理串行锁与启动预热（`ready` / `503 warming_up`）；⑮ 进度上报列入 Out of Scope；⑯ 离线扫描件 fixture 生成方式；⑰ 子 PDF 体积保护；⑱ `sys.modules` 断言改为差集；⑲ OCR5 样本路径改经环境变量传入；§9 新增 R7–R10 |
+| 0.3 | 2026-11-27 | OCR0 实测收口与 D4 终裁。`scripts/ocr/setup_venv.sh`（锁定 `paddlepaddle 3.3.1` / `paddleocr 3.7.0` / `pypdfium2 5.15.2` 等，arm64 原生 wheel 实证）与 `poc_benchmark.py` 落地；实测记录见 §5.1（p50 12.05 s / p95 14.06 s @200 DPI medium、峰值 RSS 10.7 GB、10 页子 PDF 4.89 MB、手写样本 50 页全跑 CER 中位 1.33 对扫描 App 文本层）。终裁：放宽门槛放行（p50 ≤ 5 s / p95 ≤ 12 s、RSS 记录性 ≤ 12 GB），默认模型 `PP-OCRv5_mobile_det/rec` @ 200 DPI，`timeout_s` 默认校准为 180 s（§3.3、§3.2.1、D4 同步修订）；CER ≤ 5% 待用户人工对照后回填。setup_venv.sh 依赖清单较 §3.2.1 增 `pypdf`（benchmark 切片测量需要，已注明） |
