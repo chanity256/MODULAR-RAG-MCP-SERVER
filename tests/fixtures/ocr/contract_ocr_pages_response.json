@@ -1,0 +1,27 @@
+{
+  "engine": "paddleocr",
+  "pages": [
+    {
+      "slice_index": 0,
+      "text": "契约样本：OCR1 按 §3.4 契约手写样例；OCR5 真实 sidecar 跑通后替换为脱敏真实抓取样本（对齐 PI2 先例）。",
+      "confidence": 0.9412,
+      "line_count": 2,
+      "elapsed_ms": 842.5
+    },
+    {
+      "slice_index": 1,
+      "text": "第二页识别文本行示例",
+      "confidence": 0.9683,
+      "line_count": 1,
+      "elapsed_ms": 15.0
+    },
+    {
+      "slice_index": 2,
+      "text": "",
+      "confidence": null,
+      "line_count": 0,
+      "elapsed_ms": 12.3
+    }
+  ],
+  "elapsed_ms": 860.1
+}

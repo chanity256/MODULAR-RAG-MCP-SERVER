@@ -12,6 +12,9 @@
    ``server.py`` 的 ``MCPServer.serve``。
 4. ``no-pageindex-import``：主 venv 永不 import pageindex / litellm
    （PAGEINDEX_TREE_RETRIEVAL_SPEC 红线）；sidecar 侧白名单精确到文件。
+5. ``no-paddleocr-import``：主 venv 永不 import paddleocr / paddle / pypdfium2
+   （PDF_SCAN_OCR_FALLBACK_SPEC 红线：OCR 只经 HTTP sidecar）；sidecar 侧白名单
+   精确到文件（运行期适配层 + OCR0 预研脚本）。
 
 用法::
 
@@ -32,7 +35,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 SIRCHMUNK_SCAN = ("src", "scripts", "tests", "main.py")
 LLM_FALLBACK_SCAN = ("src", "scripts")
 MCP_SCAN = "src/mcp_server"
-SKIP_DIRS = {"__pycache__", ".venv", ".venv-sirchmunk", ".venv-pageindex", "node_modules"}
+SKIP_DIRS = {"__pycache__", ".venv", ".venv-sirchmunk", ".venv-pageindex", ".venv-ocr",
+             "node_modules"}
 
 #: ``sys.stdout`` 放行：(仓库相对路径, 限定函数名)。
 STDOUT_ALLOWLIST = {("src/mcp_server/server.py", "MCPServer.serve")}
@@ -67,6 +71,41 @@ PAGEINDEX_IMPORT_EXEMPTIONS: dict[str, str] = {
     "scripts/pageindex/poc_compare.py": (
         "PAGEINDEX_TREE_RETRIEVAL_SPEC §3.6 第 5 条：PI0 预研存档，只在 "
         "sidecar venv 手动运行，不进 pytest。"
+    ),
+}
+
+#: ``no-paddleocr-import`` 扫描范围与 sirchmunk 同法（src / scripts / tests / main.py）。
+PADDLEOCR_SCAN = SIRCHMUNK_SCAN
+
+#: ``no-paddleocr-import`` sidecar 侧白名单：仓库相对路径 -> 规格引用。
+#: 按文件路径精确匹配，不得放宽到整个目录（KE1 / PI2 先例）；运行期唯一
+#: PaddleOCR / pypdfium2 适配层与 OCR0 预研脚本两个文件
+#: （PDF_SCAN_OCR_FALLBACK_SPEC §3.2.1 红线）。
+PADDLEOCR_IMPORT_EXEMPTIONS: dict[str, str] = {
+    "scripts/ocr/paddle_adapter.py": (
+        "PDF_SCAN_OCR_FALLBACK_SPEC §3.2.1：运行期唯一 import paddleocr / paddle / "
+        "pypdfium2 的适配层，仅运行于 .venv-ocr；主 venv 永不 import 本文件，"
+        "不违反进程隔离红线。"
+    ),
+    "scripts/ocr/poc_benchmark.py": (
+        "PDF_SCAN_OCR_FALLBACK_SPEC §3.2.1：OCR0 预研脚本，只在 sidecar venv "
+        "手动运行，不进 pytest。"
+    ),
+}
+
+#: ``no-paddleocr-import`` 存量豁免（§10 v0.3：规则落地时的既有事实）。
+#: pageindex sidecar 专属文件自 PI1 交付即 import pypdfium2（其 setup_venv.sh
+#: 显式安装），仅运行于 .venv-pageindex；不属主 venv 红线范围，按文件路径
+#: 精确豁免，与上方 OCR 系列白名单分离以免误读为新增放行面。
+PADDLEOCR_LEGACY_EXEMPTIONS: dict[str, str] = {
+    "scripts/pageindex/md_render.py": (
+        "PAGEINDEX_TREE_RETRIEVAL_SPEC §3.2：pageindex sidecar 专属 MD 渲染链，"
+        "仅运行于 .venv-pageindex（其 setup_venv.sh 显式安装 pypdfium2）；"
+        "主 venv 永不 import 本文件，不违反进程隔离红线。"
+    ),
+    "scripts/pageindex/poc_compare.py": (
+        "PAGEINDEX_TREE_RETRIEVAL_SPEC §3.6 第 5 条：PI0 预研存档，只在 "
+        "sidecar venv 手动运行，不进 pytest；OCR 红线侧同样按文件精确豁免。"
     ),
 }
 
@@ -155,6 +194,24 @@ def _check_imports(root: Path, *, rule: str, is_target, exemptions: dict[str, st
                 violations.append(Violation(rule, rel, node.lineno,
                                             f"imports {hit!r}; {message}"))
     return violations
+
+
+def _is_paddleocr(name: str | None) -> bool:
+    return bool(name) and (
+        name in {"paddleocr", "paddle", "pypdfium2"}
+        or name.startswith("paddleocr.")
+        or name.startswith("paddle.")
+        or name.startswith("pypdfium2.")
+    )
+
+
+def check_paddleocr_imports(root: Path) -> list[Violation]:
+    exemptions = {**PADDLEOCR_LEGACY_EXEMPTIONS, **PADDLEOCR_IMPORT_EXEMPTIONS}
+    return _check_imports(
+        root, rule="no-paddleocr-import", is_target=_is_paddleocr,
+        exemptions=exemptions, scan=PADDLEOCR_SCAN,
+        message="reach the OCR sidecar only via HTTP "
+                "(scripts/ocr/paddle_adapter.py in .venv-ocr)")
 
 
 def check_sirchmunk_imports(root: Path) -> list[Violation]:
@@ -266,7 +323,8 @@ def check_mcp_stdout(root: Path) -> list[Violation]:
 
 def check_repo(root: Path = _ROOT) -> list[Violation]:
     return (check_sirchmunk_imports(root) + check_llm_fallback(root)
-            + check_mcp_stdout(root) + check_pageindex_imports(root))
+            + check_mcp_stdout(root) + check_pageindex_imports(root)
+            + check_paddleocr_imports(root))
 
 
 def main(argv: list[str] | None = None) -> int:
