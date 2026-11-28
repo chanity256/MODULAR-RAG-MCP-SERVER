@@ -308,6 +308,8 @@ python scripts/start_api.py --serve-ui     # http://127.0.0.1:8600
 
 **Longdoc 树检索（PI 系列，默认关闭）**：Chat 的第五种检索模式，面向「哪一节讲 X」「跨章节归纳」类长文档问题——文档在独立 venv 的本机 PageIndex sidecar（`127.0.0.1:8585` + Bearer）中建树索引，检索时沿树选节点返回**章节 · 行号（MD）/ 页码（PDF）级引用**，答案仍由本项目生成。代价：单次检索数十秒 + ~8K token（PI0.6 实测），建树一次性 ~200–330K token / 篇。开启三步：`bash scripts/pageindex/setup_venv.sh` 建 sidecar venv（系统需 pandoc 与 Chrome/Chromium）→ `cp scripts/pageindex/env.example .env-pageindex` 填 token 与 LLM 端点后 `bash scripts/pageindex/start_sidecar.sh` → `config/settings.yaml` 设 `tree_search.enabled: true` 并运行 `python scripts/pageindex_sync.py` 对账同步索引。**隐私注意**：同步（建树）会把该文档全文发给 sidecar 配置的 LLM 一次，检索时树结构与选中节点原文也会外发；默认关闭，启用即视为接受。完整步骤、运维与门控冒烟见 [USAGE_GUIDE 第 12 章](docs/reference/USAGE_GUIDE.md#12-longdoc-检索模式pageindex-sidecar)，设计与裁决见 [PAGEINDEX_TREE_RETRIEVAL_SPEC.md](docs/frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md)。
 
+**扫描件 PDF OCR 兜底（OCR 系列，默认关闭）**：扫描件 PDF（无文本层的页）经现有管线抽取为空文本、检索完全不可召回；开启 `ingestion.ocr.enabled` 后，满足空页触发条件的页被发给独立 venv 的本机 PaddleOCR sidecar（`127.0.0.1:8586` + Bearer）逐页识别并回填纯文本，再照常进入摄取管线（下游零改动），文本层正常的页零额外开销。推理完全在本机完成、内容不出本机；sidecar 不可用时默认降级告警不阻塞摄取（`on_error: fail` 可切严格模式）。开启三步：`bash scripts/ocr/setup_venv.sh` 建 sidecar venv → 配置 `OCR_API_TOKEN` 后 `bash scripts/ocr/start_sidecar.sh` → `config/settings.yaml` 设 `ingestion.ocr.enabled: true`。完整步骤、配置与门控冒烟见 [USAGE_GUIDE 第 14 章](docs/reference/USAGE_GUIDE.md#14-扫描件-pdf-ocr-兜底paddleocr-sidecar)，设计与裁决见 [PDF_SCAN_OCR_FALLBACK_SPEC.md](docs/specs/PDF_SCAN_OCR_FALLBACK_SPEC.md)。
+
 ### 7. 运行评估
 
 ```bash
@@ -378,6 +380,7 @@ RAG_AGENTIC_INTEGRATION=1 pytest tests/e2e/test_agentic_mcp.py -v               
 | `ingestion.*` | Transform 开关（chunk_refiner / metadata_enricher / image_captioner 的 use_llm）与批大小 |
 | `ingestion.retry.*` | 可选：失败重试（`max_attempts` 缺省 1 即不重试；>1 时仅超时/连接/5xx/429 等可重试错误按指数退避，上限 30s） |
 | `ingestion.version_policy.*` | 可选：写入历史表的 parser / chunk / embedding 版本（缺省 `auto` 推导）；`on_embedding_mismatch: stale`（告警跳过）/ `rebuild`（提示全量重建，不自动执行） |
+| `ingestion.ocr.*` | 可选：扫描件 PDF 逐页 OCR 兜底（默认关闭；独立 venv PaddleOCR sidecar，`on_error: fallback` 降级 / `fail` 严格，见 [USAGE_GUIDE 第 14 章](docs/reference/USAGE_GUIDE.md#14-扫描件-pdf-ocr-兜底paddleocr-sidecar)） |
 | `retrieval.top_k_dense / top_k_sparse / top_k_final / rrf_k` | 混合检索各级候选数与 RRF 平滑常数 |
 | `rerank.backend / model / top_m` | 精排后端（none / cross_encoder / llm） |
 | `evaluation.backends / golden_test_set` | 评估后端组合与黄金测试集路径 |
