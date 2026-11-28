@@ -68,6 +68,7 @@ from libs.loader.markitdown_loader import SUPPORTED_EXTENSIONS as MARKITDOWN_EXT
 from libs.loader.markitdown_loader import MarkitdownLoader
 from libs.loader.markdown_loader import MarkdownLoader
 from libs.loader.pdf_loader import PdfLoader
+from libs.ocr.ocr_factory import OcrFactory
 from observability.logger import get_logger
 
 __all__ = [
@@ -298,8 +299,10 @@ class IngestionPipeline:
 
             # ---- 阶段 2：load ----
             with self._stage(STAGE_LOAD, source):
-                document = self._resolve_loader(source).load(source)
+                loader = self._resolve_loader(source)
+                document = loader.load(source)
                 image_count = len(document.image_refs)
+                ocr_details = self._ocr_trace_details(loader)
                 trace.record_stage(
                     STAGE_LOAD,
                     method="pipeline",
@@ -307,8 +310,16 @@ class IngestionPipeline:
                         "doc_id": document.id,
                         "text_length": len(document.text),
                         "images": image_count,
+                        **({"ocr": ocr_details} if ocr_details is not None else {}),
                     },
                 )
+                if ocr_details is not None and ocr_details.get("fallback_used"):
+                    self._logger.warning(
+                        "ocr fallback used for %s (%s); start the ocr sidecar and "
+                        "re-ingest with scripts/ingest.py --path <file> --force",
+                        source,
+                        ocr_details.get("error") or "ocr pages failed",
+                    )
             self._logger.info("loaded %s: %d chars, %d images", source, len(document.text), image_count)
             self._emit_progress(on_progress, STAGE_LOAD, 1, 1)
 
@@ -697,7 +708,7 @@ class IngestionPipeline:
         loader = routed.get(suffix)
         if loader is None:
             if suffix == ".pdf":
-                loader = PdfLoader(images_root=str(self._image_storage.images_root))
+                loader = self._build_pdf_loader()
             elif suffix in MARKITDOWN_EXTENSIONS:
                 loader = MarkitdownLoader()
             elif suffix in _MARKDOWN_EXTENSIONS:
@@ -717,6 +728,22 @@ class IngestionPipeline:
             f"stage 'load' failed for {source}: "
             f"no loader registered for extension {suffix!r} (supported: {sorted(_SUPPORTED_EXTENSIONS)})",
             stage=STAGE_LOAD,
+        )
+
+    def _build_pdf_loader(self) -> PdfLoader:
+        """构造 PdfLoader；`ingestion.ocr.enabled` 时装配 OCR 兜底（OCR3）。
+
+        ``OcrFactory.create`` 在 ``enabled=false`` 时返回 None 且零 IO，
+        ``enabled=true`` 时构造同样零 IO（配置与 transport 工厂惰性求值）。
+        """
+        ocr_config = self._settings.ingestion.ocr
+        kwargs: dict[str, Any] = {}
+        if ocr_config.enabled:
+            kwargs["ocr_backend"] = OcrFactory.create(self._settings)
+            kwargs["ocr_config"] = ocr_config
+        return PdfLoader(
+            images_root=str(self._image_storage.images_root),
+            **kwargs,
         )
 
     @contextmanager
@@ -767,12 +794,53 @@ class IngestionPipeline:
                 )
         self._logger.error("ingestion failed for %s at stage %r: %s", source, stage, exc)
 
+    @staticmethod
+    def _ocr_trace_details(loader: BaseLoader) -> dict[str, Any] | None:
+        """把 loader 的 OCR 统计转为脱敏 trace 子字典（OCR3/D9①）。
+
+        仅含计数、耗时、``fallback_used`` 与异常类名；不含 ``api_token`` /
+        ``base_url`` / 页面正文。loader 无 OCR 统计（未开启或非 PdfLoader）
+        时返回 ``None``。
+        """
+        stats = getattr(loader, "last_ocr_stats", None)
+        if stats is None:
+            return None
+        return {
+            "triggered": len(stats.get("triggered_pages") or []),
+            "succeeded": len(stats.get("succeeded_pages") or []),
+            "failed": len(stats.get("failed_pages") or []),
+            "fallback_used": bool(stats.get("fallback_used")),
+            "error": stats.get("error"),
+            "elapsed_ms": stats.get("elapsed_ms", 0.0),
+        }
+
     def _version_tags(self) -> dict[str, str]:
-        """当次运行的 parser/chunk/embedding 版本标识（规则见 settings）。"""
+        """当次运行的 parser/chunk/embedding 版本标识（规则见 settings）。
+
+        OCR3/D9②：``parser_version=auto`` 且 PdfLoader 开启过 OCR 兜底时，
+        loader 名按 ``last_ocr_stats`` 推导后缀（``+ocr`` / ``+ocr_fallback``）。
+        """
         loader = getattr(self, "_loader", None)
         return resolve_ingestion_versions(
-            self._settings, loader_name=type(loader).__name__ if loader is not None else None
+            self._settings, loader_name=self._parser_loader_name(loader)
         )
+
+    @staticmethod
+    def _parser_loader_name(loader: BaseLoader | None) -> str | None:
+        """推导传入 ``resolve_ingestion_versions`` 的 loader 名（D9②）。
+
+        未触发 OCR 保持基线类名（如 ``PdfLoader``）；触发且无失败页记
+        ``PdfLoader+ocr``；有任何失败页记 ``PdfLoader+ocr_fallback``。
+        """
+        if loader is None:
+            return None
+        base = type(loader).__name__
+        stats = getattr(loader, "last_ocr_stats", None)
+        if stats is None or not (stats.get("triggered_pages") or []):
+            return base
+        if stats.get("failed_pages"):
+            return f"{base}+ocr_fallback"
+        return f"{base}+ocr"
 
     @staticmethod
     def _emit_progress(
