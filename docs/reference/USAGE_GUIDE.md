@@ -830,7 +830,7 @@ RAG_RERANKER_INTEGRATION=1 pytest tests/e2e/test_cross_encoder_integration.py -v
 
 ## 14. 扫描件 PDF OCR 兜底（PaddleOCR sidecar）
 
-`config/settings.yaml` 的 `ingestion.ocr` 节为扫描件 PDF（无文本层或只有页眉/页码残字的页）提供**逐页文字补全**：文本层正常的页继续走现有 pypdf / MarkItDown 抽取（零额外耗时），仅满足空页触发条件的页被切出子 PDF、发给独立 venv 的本机 PaddleOCR sidecar 识别后把纯文本回填原页，再照常进入既有摄取管线（下游 chunk / embed / store / 检索零改动）。设计契约见 [PDF_SCAN_OCR_FALLBACK_SPEC](../specs/PDF_SCAN_OCR_FALLBACK_SPEC.md)。
+`config/settings.yaml` 的 `ingestion.ocr` 节为扫描件 PDF（无文本层或只有页眉/页码残字的页）提供**逐页文字补全**：文本层正常的页继续走现有 pypdf / MarkItDown 抽取（零额外耗时），仅满足空页触发条件的页被切出子 PDF、发给独立 venv 的本机 PaddleOCR sidecar 识别后把纯文本回填原页，再照常进入既有摄取管线（下游 chunk / embed / store / 检索零改动）。设计契约见 [21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen](../frozen/21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md)。
 
 ### 14.1 开启步骤（一次性）
 

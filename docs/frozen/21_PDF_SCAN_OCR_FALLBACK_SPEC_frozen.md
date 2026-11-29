@@ -1,10 +1,16 @@
-<!-- 开发中规格：扫描件 PDF OCR 兜底（OCR 系列，2026-11-27 立项，同日 v0.2 规格评审修订）。以独立 venv 本机 HTTP sidecar（scripts/ocr/，PaddleOCR + pypdfium2）为无文本层或近空 PDF 页面提供逐页文字补全，文本回填后照常进入既有摄取管线（下游零改动）。基线：01–20 系列已收口冻结，仓库当前无任何 OCR 能力。与既有规格的关系：独立增量；当 ingestion.ocr.enabled=true 时显式取代 04_INGESTION_ROBUSTNESS_SPEC_frozen §2.2 对扫描件「pypdf 抽取为空文本、行为保持不变」的口径；默认 enabled=false 时零加载、零额外 IO，存量行为逐字节不变。 -->
+<!-- 已收口冻结规格：扫描件 PDF OCR 兜底（OCR 系列，2026-11-27 立项，2026-11-29 冻结，编号 21）。以独立 venv 本机 HTTP sidecar（scripts/ocr/，PaddleOCR + pypdfium2）为无文本层或近空 PDF 页面提供逐页文字补全，文本回填后照常进入既有摄取管线（下游零改动）。基线：01–20 系列已收口冻结，仓库当前无任何 OCR 能力。与既有规格的关系：独立增量；当 ingestion.ocr.enabled=true 时显式取代 04_INGESTION_ROBUSTNESS_SPEC_frozen §2.2 对扫描件「pypdf 抽取为空文本、行为保持不变」的口径；默认 enabled=false 时零加载、零额外 IO，存量行为逐字节不变。 -->
 
 # 扫描件 PDF OCR 兜底规格 (PDF_SCAN_OCR_FALLBACK_SPEC)
 
-> 版本：0.6 — v0.1 由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升为可执行规格；v0.2 按规格评审修订（事实勘误、批级部分成功与 fallback 降级标记、D3 判定补全、OCR0 量化门槛等，逐条见 §10）；v0.3 OCR0 实测收口与 D4 终裁（arm64 可用、质量初查达标；单页耗时 / RSS 未达提议门槛，用户终裁放宽门槛放行，sidecar 默认模型定 `PP-OCRv5_mobile_det/rec` @ 200 DPI）；v0.4 OCR1 实现合入（表单手工解析与红线存量豁免两点偏差，§10）；v0.5 OCR4 实现合入（离线集成测试与文档回写，§5.1/§10）；v0.6 OCR5 收口（e2e 门控冒烟 3/3 passed + 契约 fixture 真实样本替换，§5.1）；v0.7 CER 人工对照收口（印刷正文 2.47% 达标，题辞手迹页记已知局限，§5.1）；`OCR0` 为前置实测立项门，已于 2026-11-27 经用户终裁放行，`OCR1` 开工
+> **📌 冻结记录**
 >
-> 起源与决策依据：由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升，原文见 git 历史；提案起源为会话调研（2026-11-27，非文件来源：全面排查 `src/`、依赖与配置、文档与测试确认仓库零 OCR 能力）。契约依据与关联：[01_DEV_SPEC_frozen.md](../frozen/01_DEV_SPEC_frozen.md)（C1/C3/C14 摄取管线与 `PdfLoader` 契约）、[04_INGESTION_ROBUSTNESS_SPEC_frozen.md](../frozen/04_INGESTION_ROBUSTNESS_SPEC_frozen.md)（IR 历史表 v2 / `failed_stage` / `--retry-failed`；本规格在 `ingestion.ocr.enabled: true` 时显式取代其 §2.2 扫描件口径）、[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md](../frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md)（独立 venv HTTP sidecar、Bearer 鉴权与 `check_redlines.py` 精确文件白名单先例）、[20_CROSS_ENCODER_RERANKER_SPEC_frozen.md](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md)（可选重能力门控冒烟与离线共存先例）、[ingestion-empty-content-guard_backlog.md](../backlog/ingestion-empty-content-guard_backlog.md)（同源互补提案：前置防护 vs 内容补全）
+> - 冻结时间：2026-11-29
+> - 完成概要：OCR0–OCR5 全部收口（OCR0 实测立项门 + D4 终裁；OCR1 sidecar HTTP 服务 + `no-paddleocr-import` 红线；OCR2 主 venv 抽象 / HTTP 客户端 / `IngestionOcrConfig`；OCR3 `PdfLoader` 逐页兜底 + 管线装配；OCR4 离线集成测试 + `USAGE_GUIDE` 第 14 章 / README / settings.yaml 回写；OCR5 门控真实冒烟 3/3 passed + 契约 fixture 真实样本替换）。任务表 6/6、验收清单 7/7 全勾；CER 人工对照收口：印刷正文 4 页 2.47%（交付 v5 mobile 配置）达标，题辞手迹页记已知局限。CI 等价禁网 3441 passed / 33 skipped / 1 xfailed，`check_redlines.py` 0 违规。
+> - 遗留：见 [backlog/ocr-followups_backlog.md](../backlog/ocr-followups_backlog.md)（手迹/手写识别评估、ImageCaptioner 去重、进度回调、ingest 汇总与自动补跑）
+
+> 版本：0.7 — v0.1 由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升为可执行规格；v0.2 按规格评审修订（事实勘误、批级部分成功与 fallback 降级标记、D3 判定补全、OCR0 量化门槛等，逐条见 §10）；v0.3 OCR0 实测收口与 D4 终裁（arm64 可用、质量初查达标；单页耗时 / RSS 未达提议门槛，用户终裁放宽门槛放行，sidecar 默认模型定 `PP-OCRv5_mobile_det/rec` @ 200 DPI）；v0.4 OCR1 实现合入（表单手工解析与红线存量豁免两点偏差，§10）；v0.5 OCR4 实现合入（离线集成测试与文档回写，§5.1/§10）；v0.6 OCR5 收口（e2e 门控冒烟 3/3 passed + 契约 fixture 真实样本替换，§5.1）；v0.7 CER 人工对照收口（印刷正文 2.47% 达标，题辞手迹页记已知局限，§5.1）；`OCR0` 为前置实测立项门，已于 2026-11-27 经用户终裁放行，`OCR1` 开工
+>
+> 起源与决策依据：由 `backlog/pdf-scan-ocr-fallback_backlog.md` 单文件晋升，原文见 git 历史；提案起源为会话调研（2026-11-27，非文件来源：全面排查 `src/`、依赖与配置、文档与测试确认仓库零 OCR 能力）。契约依据与关联：[01_DEV_SPEC_frozen.md](01_DEV_SPEC_frozen.md)（C1/C3/C14 摄取管线与 `PdfLoader` 契约）、[04_INGESTION_ROBUSTNESS_SPEC_frozen.md](04_INGESTION_ROBUSTNESS_SPEC_frozen.md)（IR 历史表 v2 / `failed_stage` / `--retry-failed`；本规格在 `ingestion.ocr.enabled: true` 时显式取代其 §2.2 扫描件口径）、[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md](19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md)（独立 venv HTTP sidecar、Bearer 鉴权与 `check_redlines.py` 精确文件白名单先例）、[20_CROSS_ENCODER_RERANKER_SPEC_frozen.md](20_CROSS_ENCODER_RERANKER_SPEC_frozen.md)（可选重能力门控冒烟与离线共存先例）、[ingestion-empty-content-guard_backlog.md](../backlog/ingestion-empty-content-guard_backlog.md)（同源互补提案：前置防护 vs 内容补全）
 >
 > 基线：`0ad7c73`（基于 `fork/main` `673b175`，`01`–`20` 冻结规格全部收口）；`ingestion.ocr` 配置节、`src/libs/ocr/` 与 `scripts/ocr/` 均不存在
 >
@@ -58,7 +64,7 @@
   - `should_skip` 依据 `(file_hash, source_path, collection)` 判定增量跳过；历史已按「空文本成功」入库的扫描件，开启 OCR 后因文件 SHA256 未变，需加 `--force` 触发重摄取与版本替换。版本标签也不会触发重跑：`version_policy.parser_version` 为 `auto` 时取实际 Loader 类名（`resolve_ingestion_versions`），三个版本字段只作记录，均不自动重建。
   - Chroma metadata 校验约束（[src/libs/vector_store/chroma_store.py](../../src/libs/vector_store/chroma_store.py) `_chroma_safe_value` 及 [ingestion-empty-content-guard_backlog.md](../backlog/ingestion-empty-content-guard_backlog.md)）：Chroma 原生支持标量与**非空**同构原始类型列表，**空列表会导致 store 阶段整篇 upsert 失败**——新增任何列表型 metadata 必须在空集合时省略该键。
   - `DocumentChunker._inherit_metadata` 把 `Document.metadata` 全量复制到每个 chunk，因此文档级新增的键会出现在该文档的每一条 Chroma 记录里。
-- **IR 冻结口径**（[04_INGESTION_ROBUSTNESS_SPEC_frozen.md](../frozen/04_INGESTION_ROBUSTNESS_SPEC_frozen.md) §2.2）：明确「不做 OCR：扫描版 PDF / 图片内文字识别不在本范围（现 `PdfLoader` 的 pypdf 路径对扫描件抽取为空文本，行为保持不变）」。
+- **IR 冻结口径**（[04_INGESTION_ROBUSTNESS_SPEC_frozen.md](04_INGESTION_ROBUSTNESS_SPEC_frozen.md) §2.2）：明确「不做 OCR：扫描版 PDF / 图片内文字识别不在本范围（现 `PdfLoader` 的 pypdf 路径对扫描件抽取为空文本，行为保持不变）」。
 
 ### 1.3 决策依据与终裁
 
