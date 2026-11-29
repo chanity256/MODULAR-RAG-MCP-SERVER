@@ -10,9 +10,11 @@ llm:
 # Embedding 配置
 embedding:
   provider: openai           # openai | azure | ollama
-  # OpenCode Console 嵌入端点（按量计费，从 Console 余额扣，不占 Go 订阅额度）；
+  # OpenCode Go 嵌入端点（计入 Go 订阅月度额度，与聊天模型共用一个额度池）；
   # 摄取与查询共用，保证向量空间一致。换模型须整库重新摄取。
-  base_url: https://opencode.ai/inference/openai/v1
+  # 与 Console 端点（/inference/openai/v1）返回的向量一致（2026-11-27 实测 2048 维
+  # 完全逐位相同），切换端点无须重建索引。
+  base_url: https://opencode.ai/inference/go/openai/v1
   api_key: ${OPENCODE_API_KEY}
   model: qwen3-embedding-8b
   dimensions: 2048           # MRL 截断（原生 4096），与此前 embedding-3 维度一致
