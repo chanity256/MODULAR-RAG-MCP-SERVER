@@ -197,6 +197,60 @@ class TestPageindexImport:
             assert "PAGEINDEX_TREE_RETRIEVAL" in ref
 
 
+class TestPaddleocrImport:
+    """OCR1：``no-paddleocr-import`` 规则（paddleocr / paddle / pypdfium2 及子模块）。"""
+
+    def test_flags_import_forms(self, tmp_path):
+        _write(tmp_path, "src/a.py", "import paddleocr\n")
+        _write(tmp_path, "scripts/b.py", "import paddle\n")
+        _write(tmp_path, "scripts/c.py", "from pypdfium2 import PdfDocument\n")
+        _write(tmp_path, "tests/d.py", "import importlib\nimportlib.import_module('paddleocr')\n")
+        _write(tmp_path, "main.py", "__import__('paddle.utils')\n")
+        got = _rules(redlines.check_paddleocr_imports(tmp_path))
+        assert {(p, ln) for _, p, ln in got} == {
+            ("src/a.py", 1), ("scripts/b.py", 1), ("scripts/c.py", 1),
+            ("tests/d.py", 2), ("main.py", 1),
+        }
+        assert all(rule == "no-paddleocr-import" for rule, _, _ in got)
+
+    def test_docstring_and_strings_are_not_imports(self, tmp_path):
+        _write(tmp_path, "src/libs/ocr/http_backend.py", '''\
+            """主 venv 永不
+            import paddleocr——OCR 只经 HTTP sidecar 调用。"""
+            BACKEND = "paddleocr_http"
+            import paddleocr_like_but_different
+            SUMMARY = "paddle.framework 的文档说明"
+            ''')
+        assert redlines.check_paddleocr_imports(tmp_path) == []
+
+    def test_sidecar_venv_is_skipped(self, tmp_path):
+        _write(tmp_path, "scripts/.venv-ocr/lib/site.py", "import paddleocr\n")
+        assert redlines.check_paddleocr_imports(tmp_path) == []
+
+    def test_whitelist_allows_exact_files(self, tmp_path):
+        _write(tmp_path, "scripts/ocr/paddle_adapter.py",
+               "import paddleocr\nimport pypdfium2\n")
+        _write(tmp_path, "scripts/ocr/poc_benchmark.py", "import pypdfium2 as pdfium\n")
+        assert redlines.check_paddleocr_imports(tmp_path) == []
+
+    def test_whitelist_does_not_cover_siblings(self, tmp_path):
+        """白名单不得放宽到目录：同目录其他 .py 仍被拦截。"""
+        _write(tmp_path, "scripts/ocr/server.py", "import paddleocr\n")
+        _write(tmp_path, "scripts/ocr/paddle_adapter_impl.py", "import paddle\n")
+        got = _rules(redlines.check_paddleocr_imports(tmp_path))
+        assert got == [
+            ("no-paddleocr-import", "scripts/ocr/paddle_adapter_impl.py", 1),
+            ("no-paddleocr-import", "scripts/ocr/server.py", 1),
+        ]
+
+    def test_whitelist_entries_are_scoped_and_cited(self):
+        """白名单条目必须限定在 scripts/ocr/ 的 .py 且带规格引用。"""
+        assert redlines.PADDLEOCR_IMPORT_EXEMPTIONS, "whitelist must be explicit, not implicit"
+        for path, ref in redlines.PADDLEOCR_IMPORT_EXEMPTIONS.items():
+            assert path.startswith("scripts/ocr/") and path.endswith(".py")
+            assert "PDF_SCAN_OCR_FALLBACK" in ref
+
+
 def test_real_repository_has_no_violations():
     assert [str(v) for v in redlines.check_repo(REPO_ROOT)] == []
 

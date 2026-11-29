@@ -1,0 +1,27 @@
+{
+  "engine": "paddleocr",
+  "pages": [
+    {
+      "slice_index": 0,
+      "text": "少年自然科学丛书\n图书室\n科学家谈21世纪\nKEXUEJIA",
+      "confidence": 0.9412,
+      "line_count": 4,
+      "elapsed_ms": 1600.2
+    },
+    {
+      "slice_index": 1,
+      "text": "f01748\nN49\n221\n少年自然科学丛书\n科学家谈21世纪",
+      "confidence": 0.7492,
+      "line_count": 10,
+      "elapsed_ms": 1410.3
+    },
+    {
+      "slice_index": 2,
+      "text": "",
+      "confidence": null,
+      "line_count": 0,
+      "elapsed_ms": 12.3
+    }
+  ],
+  "elapsed_ms": 7782.2
+}

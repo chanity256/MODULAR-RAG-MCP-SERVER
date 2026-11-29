@@ -268,6 +268,40 @@ class IngestionSourceFiltersConfig:
 
 
 @dataclass
+class IngestionOcrConfig:
+    """Ingestion OCR 兜底配置（可选节，PDF_SCAN_OCR_FALLBACK_SPEC §3.3）。
+
+    默认 ``enabled=False``：零加载、零额外 IO，行为与基线一致。识别经
+    独立 sidecar（``scripts/ocr/``，.venv-ocr 进程，loopback 8586 +
+    Bearer Token）HTTP 完成；主 venv 永不 ``import paddleocr`` / ``paddle``
+    / ``pypdfium2``（红线 ``no-paddleocr-import``）。
+
+    ``api_token`` 经 ``${ENV}`` 解析；环境变量缺失时 ``_resolve_env`` 保留
+    占位符原值，``enabled=true`` 时视为缺失（fail-fast）。
+    """
+
+    enabled: bool = False
+    backend: str = "paddleocr_http"  # paddleocr_http（生产）| fake（测试注入）
+    base_url: str = "http://127.0.0.1:8586"
+    api_token: str | None = None
+    # 单批请求总超时（秒；OCR0 实测校准：10 页批最坏 ~115 s，默认 180）。
+    timeout_s: float = 180.0
+    # 逐页非空白字符数低于此值才视为待 OCR 页（0 = 仅完全无文本的页）。
+    min_page_chars: int = 20
+    # true 时跳过无文字且无视觉内容信号的纯空白分隔页（D3）。
+    skip_blank_pages: bool = True
+    # fallback（降级告警退回现状）| fail（抛 load 失败进 failed_stage）。
+    on_error: str = "fallback"
+    # 单次 HTTP 切片页数上限（控制请求体与超时）。
+    max_pages_per_request: int = 10
+    # sidecar 栅格化 DPI（72–600）。
+    dpi: int = 200
+    # PaddleOCR 语言参数（如 ch / en）。
+    lang: str = "ch"
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
 class IngestionConfig:
     """Ingestion Pipeline 配置（可选节，缺失时走默认值）。"""
 
@@ -283,6 +317,7 @@ class IngestionConfig:
     source_filters: IngestionSourceFiltersConfig = field(
         default_factory=IngestionSourceFiltersConfig
     )
+    ocr: IngestionOcrConfig = field(default_factory=IngestionOcrConfig)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -707,11 +742,12 @@ def _build_ingestion(sec: dict[str, Any]) -> IngestionConfig:
         retry=_build_ingestion_retry(sec.get("retry")),
         version_policy=_build_ingestion_version_policy(sec.get("version_policy")),
         source_filters=_build_ingestion_source_filters(sec.get("source_filters")),
+        ocr=_build_ingestion_ocr(sec.get("ocr")),
         extra=_extra(
             sec,
             {
                 "chunk_refiner", "metadata_enricher", "image_captioner", "batch_size",
-                "retry", "version_policy", "source_filters",
+                "retry", "version_policy", "source_filters", "ocr",
             },
         ),
     )
@@ -807,6 +843,102 @@ def _build_ingestion_source_filters(raw: Any) -> IngestionSourceFiltersConfig:
     return IngestionSourceFiltersConfig(
         include_patterns=fields["include_patterns"],
         exclude_patterns=fields["exclude_patterns"],
+        extra=_extra(sec, known),
+    )
+
+
+_INGESTION_OCR_BACKENDS = ("paddleocr_http", "fake")
+_INGESTION_OCR_ON_ERROR = ("fallback", "fail")
+_INGESTION_OCR_DPI_RANGE = (72, 600)
+
+
+def _build_ingestion_ocr(raw: Any) -> IngestionOcrConfig:
+    """ingestion.ocr 为可选节；整体或单字段缺失均走默认值（PDF_SCAN_OCR_FALLBACK_SPEC §3.3）。"""
+    sec = raw or {}
+    if not isinstance(sec, dict):
+        raise ConfigError("config section 'ingestion.ocr' must be a mapping")
+    enabled = _opt(sec, "enabled", False)
+    if not isinstance(enabled, bool):
+        raise ConfigError(f"config field 'ingestion.ocr.enabled' must be a boolean, got {enabled!r}")
+    backend = _opt(sec, "backend", "paddleocr_http")
+    if not isinstance(backend, str) or backend not in _INGESTION_OCR_BACKENDS:
+        raise ConfigError(
+            f"config field 'ingestion.ocr.backend' must be one of "
+            f"{'/'.join(_INGESTION_OCR_BACKENDS)}, got {backend!r}"
+        )
+    base_url = _opt(sec, "base_url", "http://127.0.0.1:8586")
+    if not isinstance(base_url, str) or not base_url.strip() or not base_url.startswith(
+        ("http://", "https://")
+    ):
+        raise ConfigError(
+            "config field 'ingestion.ocr.base_url' must be a non-empty http(s) URL, got %r"
+            % (base_url,)
+        )
+    api_token = _opt(sec, "api_token")
+    if api_token is not None and (not isinstance(api_token, str) or not api_token.strip()):
+        raise ConfigError("config field 'ingestion.ocr.api_token' must be a non-empty string")
+    on_error = _opt(sec, "on_error", "fallback")
+    if not isinstance(on_error, str) or on_error not in _INGESTION_OCR_ON_ERROR:
+        raise ConfigError(
+            f"config field 'ingestion.ocr.on_error' must be one of "
+            f"{'/'.join(_INGESTION_OCR_ON_ERROR)}, got {on_error!r}"
+        )
+    lang = _opt(sec, "lang", "ch")
+    if not isinstance(lang, str) or not lang.strip():
+        raise ConfigError("config field 'ingestion.ocr.lang' must be a non-empty string")
+
+    def _positive_number(key: str, default: float) -> float:
+        value = _opt(sec, key, default)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            raise ConfigError(f"config field 'ingestion.ocr.{key}' must be a positive number")
+        return float(value)
+
+    def _int_in_range(key: str, default: int, minimum: int, maximum: int | None) -> int:
+        value = _opt(sec, key, default)
+        if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+            raise ConfigError(
+                f"config field 'ingestion.ocr.{key}' must be an integer >= {minimum}"
+            )
+        if maximum is not None and value > maximum:
+            raise ConfigError(
+                f"config field 'ingestion.ocr.{key}' must be an integer <= {maximum}"
+            )
+        return value
+
+    timeout_s = _positive_number("timeout_s", 180.0)
+    min_page_chars = _int_in_range("min_page_chars", 20, 0, None)
+    max_pages_per_request = _int_in_range("max_pages_per_request", 10, 1, None)
+    dpi = _int_in_range("dpi", 200, _INGESTION_OCR_DPI_RANGE[0], _INGESTION_OCR_DPI_RANGE[1])
+    skip_blank_pages = _opt(sec, "skip_blank_pages", True)
+    if not isinstance(skip_blank_pages, bool):
+        raise ConfigError(
+            "config field 'ingestion.ocr.skip_blank_pages' must be a boolean, "
+            f"got {skip_blank_pages!r}"
+        )
+
+    # 跨字段要求放最后：先保证各字段自身格式合法，再校验 enabled 组合约束。
+    if enabled and (api_token is None or _is_unresolved_env(api_token)):
+        raise ConfigError(
+            "config field 'ingestion.ocr.api_token' is required when enabled=true"
+            " (unresolved ${...} placeholders count as missing)"
+        )
+
+    known = {
+        "enabled", "backend", "base_url", "api_token", "timeout_s", "min_page_chars",
+        "skip_blank_pages", "on_error", "max_pages_per_request", "dpi", "lang",
+    }
+    return IngestionOcrConfig(
+        enabled=enabled,
+        backend=backend,
+        base_url=base_url,
+        api_token=api_token,
+        timeout_s=timeout_s,
+        min_page_chars=min_page_chars,
+        skip_blank_pages=skip_blank_pages,
+        on_error=on_error,
+        max_pages_per_request=max_pages_per_request,
+        dpi=dpi,
+        lang=lang,
         extra=_extra(sec, known),
     )
 

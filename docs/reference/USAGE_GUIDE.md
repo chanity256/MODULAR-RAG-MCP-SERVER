@@ -20,6 +20,7 @@
 11. [Auto 检索模式（mode_router）](#11-auto-检索模式mode_router)
 12. [Longdoc 检索模式（PageIndex sidecar）](#12-longdoc-检索模式pageindex-sidecar)
 13. [本地 Cross-Encoder 精排](#13-本地-cross-encoder-精排)
+14. [扫描件 PDF OCR 兜底（PaddleOCR sidecar）](#14-扫描件-pdf-ocr-兜底paddleocr-sidecar)
 
 ---
 
@@ -602,6 +603,7 @@ Playwright 流程跑在 `tests/e2e_web/fake_api_server.py` 上：真实 FastAPI 
 | `RAG_AGENTIC_INTEGRATION=1`（Chat） | agentic 路由经真实 sidecar（`tests/e2e/test_chat_agentic_real_integration.py`）：FAST 透传、DEEP 门控拒绝、`allow_deep` 开启时的 DEEP、`search_log` 进度帧；需 sidecar 已启动，且运行 pytest 的 shell 必须导出与 sidecar 相同的 `SIRCHMUNK_API_TOKEN`（缺失时 sidecar 把 401 包成 HTTP 500 INTERNAL_ERROR，易误判为 sidecar 故障）。运行：`RAG_AGENTIC_INTEGRATION=1 pytest tests/e2e/test_chat_agentic_real_integration.py -v` |
 | `RAG_MODE_ROUTER_INTEGRATION=1` | auto 检索模式的真实端点冒烟（`tests/e2e/test_mode_router_real_integration.py`，见 [第 11 章](#11-auto-检索模式mode_router)）：真实端点对三类典型问题给出合法决策、`base_url` 指向不可达地址后回退并记 trace。需 `CLOUDFLARE_ACCOUNT_ID` 与 `MODE_ROUTER_API_TOKEN`（缺失时 skip 不 fail）。运行：`RAG_MODE_ROUTER_INTEGRATION=1 pytest tests/e2e/test_mode_router_real_integration.py -v` |
 | `RAG_PAGEINDEX_INTEGRATION=1` | Longdoc 检索模式（PageIndex sidecar）的真实冒烟（`tests/e2e/test_pageindex_integration.py`，见 [第 12 章](#12-longdoc-检索模式pageindex-sidecar)）：sidecar `/status`、MD 证据带「章节 · 行号」、PDF 证据带页码、Chat `longdoc` 端到端出答案与引用。需 sidecar 已启动且已同步索引、`PAGEINDEX_API_TOKEN` 已导出；Chat 用例另需 settings 中的 chat LLM 可用。会花真实 token（树检索为多轮 LLM 调用）。运行：`RAG_PAGEINDEX_INTEGRATION=1 pytest tests/e2e/test_pageindex_integration.py -v -s` |
+| `RAG_OCR_INTEGRATION=1` | 扫描件 PDF OCR 兜底的真实 sidecar 冒烟（`tests/e2e/test_ocr_integration.py`，见 [第 14 章](#14-扫描件-pdf-ocr-兜底paddleocr-sidecar)）：sidecar `/status`、真实扫描件 PDF 端到端摄取后 chunk 非空、查询命中 OCR 正文。需 sidecar 已启动且 `OCR_API_TOKEN` 已导出；样本路径经 `RAG_OCR_SAMPLE_PRINTED` / `RAG_OCR_SAMPLE_HANDWRITTEN` 环境变量传入（未设置时对应用例 skip）。推理在本机 sidecar 进程内完成，不外发数据、不花 LLM token。运行：`RAG_OCR_INTEGRATION=1 pytest tests/e2e/test_ocr_integration.py -v` |
 
 ### 10.9 Streamlit Dashboard（legacy）
 
@@ -825,3 +827,59 @@ RAG_RERANKER_INTEGRATION=1 pytest tests/e2e/test_cross_encoder_integration.py -v
 ```
 
 安装依赖后 `python scripts/query.py --query "..." --verbose` 的 rerank 段应显示 `backend=cross_encoder` 且无 `fallback`；trace `rerank` 阶段 `fallback=false`。
+
+## 14. 扫描件 PDF OCR 兜底（PaddleOCR sidecar）
+
+`config/settings.yaml` 的 `ingestion.ocr` 节为扫描件 PDF（无文本层或只有页眉/页码残字的页）提供**逐页文字补全**：文本层正常的页继续走现有 pypdf / MarkItDown 抽取（零额外耗时），仅满足空页触发条件的页被切出子 PDF、发给独立 venv 的本机 PaddleOCR sidecar 识别后把纯文本回填原页，再照常进入既有摄取管线（下游 chunk / embed / store / 检索零改动）。设计契约见 [21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen](../frozen/21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md)。
+
+### 14.1 开启步骤（一次性）
+
+```bash
+# 1. 搭建 sidecar 独立 venv（锁定 paddlepaddle / paddleocr / pypdfium2 版本，磁盘约 1–2 GB）
+bash scripts/ocr/setup_venv.sh
+
+# 2. 配置环境变量：cp scripts/ocr/env.example .env-ocr 后填写
+export OCR_API_TOKEN=<your-token>          # 主配置与 sidecar 两侧需一致
+
+# 3. 启动 sidecar（仅监听 127.0.0.1:8586 + Bearer 鉴权；启动时预热加载模型）
+bash scripts/ocr/start_sidecar.sh
+
+# 4. 主项目配置：config/settings.yaml 设 ingestion.ocr.enabled: true
+```
+
+### 14.2 运行行为与配置
+
+| 配置 | 默认 | 说明 |
+|------|------|------|
+| `enabled` | `false` | 关闭时零加载、零额外 IO，行为与基线完全一致 |
+| `min_page_chars` | `20` | 逐页去空白字符数低于该值才触发 OCR；正常文本页永不外发 |
+| `skip_blank_pages` | `true` | 无文字且无视觉内容信号的纯空白分隔页直接跳过 |
+| `on_error` | `fallback` | sidecar 不可用/超时时降级告警退回现状（不中断摄取）；`fail` 时整篇记 `failed_stage="load"`，可用 `--retry-failed` 重跑 |
+| `timeout_s` / `max_pages_per_request` / `dpi` / `lang` | `180` / `10` / `200` / `ch` | 单批超时与切片、栅格化参数（OCR0 实测校准：高密度页单页最坏 ~11 s） |
+
+- **触发与回填**：命中页整页替换为 OCR 文本（页眉残字不与识别结果重复）；混合扫描 PDF（部分页有文本层）也会逐页检查，不会漏页。回填成功的文档 metadata 写入 `ocr_applied` / `ocr_pages` / `ocr_engine` / `ocr_avg_confidence`（随 chunk 继承）。
+- **降级可查询**：fallback 降级入库的文件在摄取历史表记 `parser_version = PdfLoader+ocr_fallback`（成功补全记 `PdfLoader+ocr`），启动 sidecar 后用 `python scripts/ingest.py --path <file> --force` 重摄取补全。
+- **旧扫描件不会自动重跑**：文件 SHA256 未变会被增量跳过，已按空文本入库的扫描件需 `--force` 触发版本替换重摄取。
+- **与 ImageCaptioner 的关系**：两者互补并存；同时开启时扫描页的整页图像既会被 OCR 提取文字、又可能被 Vision LLM 描述（额外 token 成本，暂不去重）。
+
+### 14.3 隐私边界（必读）
+
+- 推理完全在本机 sidecar 进程内完成（CPU），**文档页面图像与文字内容绝不离开本机**；sidecar 仅监听 loopback + Bearer 鉴权。
+- 主 venv 永不 `import paddleocr` / `paddle`（红线 `no-paddleocr-import`，`python scripts/check_redlines.py` 锁定）；重依赖只装在 `.venv-ocr`。
+- 首次搭建/启动时从公开模型源下载 PaddleOCR 权重属公开资源拉取，缓存后可完全离线运行。
+- 默认 `enabled: false`，仅显式开启并手动启动 sidecar 时生效。
+
+### 14.4 验证与冒烟
+
+```bash
+# 离线：sidecar 契约 / HTTP 客户端 / 配置校验 / Loader 兜底 / 端到端集成全部在默认套件内（零网络、零 .venv-ocr）
+pytest tests/unit/test_ocr_server.py tests/unit/test_ocr_http_backend.py tests/unit/test_ocr_config.py tests/unit/test_pdf_loader_ocr.py tests/integration/test_ingestion_ocr.py -q
+
+# 门控：真实 sidecar 冒烟（默认跳过；需 sidecar 已启动，样本经环境变量传入）
+RAG_OCR_INTEGRATION=1 \
+RAG_OCR_SAMPLE_PRINTED=/path/to/printed-scan.pdf \
+RAG_OCR_SAMPLE_HANDWRITTEN=/path/to/handwritten-scan.pdf \
+pytest tests/e2e/test_ocr_integration.py -v
+```
+
+开启后摄取扫描件 PDF，trace `load` 阶段应出现 `ocr` 统计（triggered / succeeded / failed 计数），chunk 文本含识别正文且检索可命中。

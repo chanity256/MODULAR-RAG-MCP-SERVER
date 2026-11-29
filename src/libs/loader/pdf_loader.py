@@ -22,14 +22,18 @@ from __future__ import annotations
 import binascii
 import hashlib
 import struct
+import time
 import zlib
 from pathlib import Path
 from typing import Any, Iterator
 
 from pypdf import PdfReader
+from pypdf.generic import ContentStream
 
+from core.settings import IngestionOcrConfig
 from core.types import Document, ImageRef, image_placeholder, make_image_id
 from libs.loader.base_loader import BaseLoader
+from libs.ocr.base_ocr import BaseOcrBackend, OcrPageResult
 from observability.logger import get_logger
 
 __all__ = ["PdfLoader", "PdfLoaderError", "UnsupportedImageError"]
@@ -82,20 +86,48 @@ class PdfLoader(BaseLoader):
         images_root: 图片输出根目录（默认 ``data/images``），
             实际写入 ``{images_root}/{doc_hash}/{image_id}.{ext}``。
         engine: 文本解析引擎 ``"auto"`` / ``"pypdf"`` / ``"markitdown"``。
+        ocr_backend: 可选 OCR 兜底后端（``BaseOcrBackend``，OCR3）。非空时
+            对满足 D3 触发条件的页经 sidecar 识别回填（D7 / D2 / D8）。
+        ocr_config: ``IngestionOcrConfig``（触发阈值、dpi/lang、on_error 等）；
+            ``ocr_backend`` 非空时必传。
     """
 
-    def __init__(self, images_root: str = "data/images", *, engine: str = "auto") -> None:
+    def __init__(
+        self,
+        images_root: str = "data/images",
+        *,
+        engine: str = "auto",
+        ocr_backend: BaseOcrBackend | None = None,
+        ocr_config: IngestionOcrConfig | None = None,
+    ) -> None:
         if engine not in ("auto", "pypdf", "markitdown"):
             raise PdfLoaderError(f"unknown engine: {engine!r} (expected auto/pypdf/markitdown)")
+        if ocr_backend is not None and ocr_config is None:
+            raise PdfLoaderError("ocr_backend requires ocr_config (IngestionOcrConfig)")
         self._images_root = Path(images_root)
         self._engine = engine
+        self._ocr_backend = ocr_backend
+        self._ocr_config = ocr_config
         self._logger = get_logger("modular-rag.loader.pdf")
         self._last_engine: str | None = None
+        self._last_ocr_stats: dict[str, Any] | None = None
 
     @property
     def last_engine(self) -> str | None:
         """最近一次 ``load`` 实际使用的文本引擎（pypdf / markitdown）。"""
         return self._last_engine
+
+    @property
+    def last_ocr_stats(self) -> dict[str, Any] | None:
+        """最近一次 ``load`` 的 OCR 兜底统计（OCR3）。
+
+        每次 ``load`` 开头重置为 ``None``；未开启 OCR（``ocr_backend=None``）
+        恒为 ``None``。开启时含 ``triggered_pages`` / ``succeeded_pages`` /
+        ``failed_pages``（0-based 页索引）、``fallback_used`` / ``error``
+        （异常类名）/ ``elapsed_ms``，供 ``IngestionPipeline`` 写入 trace
+        与推导 ``parser_version``（D9）。
+        """
+        return self._last_ocr_stats
 
     # ------------------------------------------------------------------
     # 对外接口
@@ -106,9 +138,13 @@ class PdfLoader(BaseLoader):
         file_path = Path(path)
         if not file_path.is_file():
             raise FileNotFoundError(f"file not found or not a regular file: {file_path}")
+        self._last_ocr_stats = None
 
         doc_hash = self._compute_sha256(file_path)
         text, pages = self._extract_text(file_path)
+        ocr_meta: dict[str, Any] | None = None
+        if self._ocr_backend is not None:
+            text, pages, ocr_meta = self._apply_ocr_backfill(file_path, text, pages)
         image_refs: list[ImageRef] = []
         try:
             text, image_refs = self._extract_images(file_path, doc_hash, text, pages)
@@ -128,6 +164,8 @@ class PdfLoader(BaseLoader):
             metadata["title"] = title
         if image_refs:
             metadata["images"] = [ref.to_dict() for ref in image_refs]
+        if ocr_meta:
+            metadata.update(ocr_meta)
         return Document(id=doc_hash, text=text, metadata=metadata)
 
     # ------------------------------------------------------------------
@@ -183,6 +221,178 @@ class PdfLoader(BaseLoader):
     def _extract_with_pypdf(self, file_path: Path) -> list[str]:
         reader = PdfReader(str(file_path))
         return [page.extract_text() or "" for page in reader.pages]
+
+    # ------------------------------------------------------------------
+    # OCR 逐页兜底（OCR3；PDF_SCAN_OCR_FALLBACK_SPEC §3.2.3）
+    # ------------------------------------------------------------------
+
+    # 内容流视觉信号操作符（D3）：绘制操作符 + 文本显示操作符。
+    _DRAW_OPERATORS = frozenset(
+        {b"Do", b"BI", b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b", b"b*", b"sh"}
+    )
+    _TEXT_OPERATORS = frozenset({b"Tj", b"TJ", b"'", b'"'})
+
+    @staticmethod
+    def _should_ocr_page(
+        page_text: str,
+        page_obj: Any,
+        *,
+        min_page_chars: int,
+        skip_blank_pages: bool,
+    ) -> bool:
+        """D3 空页判定（按顺序判定，命中即返回）。
+
+        1. 去空白字符数 ``>= min_page_chars``（正常文本页）→ ``False``；
+           ``min_page_chars == 0`` 时只有完全无文本的页会继续往下判定。
+        2. 去空白字符数 ``> 0``（近空页，如只有页码）→ ``True``，不检查
+           视觉信号。
+        3. 完全无文本且 ``skip_blank_pages=False`` → ``True``。
+        4. 完全无文本且 ``skip_blank_pages=True`` → 视有无视觉内容信号：
+           都没有才判为纯空白分隔页返回 ``False``（检查抛异常时保守
+           返回 ``True``，宁可交 OCR 确认也不静默漏页）。
+        """
+        non_ws_len = len("".join(page_text.split()))
+        if non_ws_len > 0:
+            return non_ws_len < min_page_chars
+        if not skip_blank_pages:
+            return True
+        return PdfLoader._page_has_visual_content(page_obj)
+
+    @staticmethod
+    def _page_has_visual_content(page_obj: Any) -> bool:
+        """页内是否有视觉内容信号（D3）：/XObject 或绘制 / 文本显示操作符。"""
+        try:
+            resources = page_obj.get("/Resources")
+            if resources is not None:
+                xobjects = resources.get_object().get("/XObject")
+                if xobjects is not None and len(xobjects.get_object()) > 0:
+                    return True
+            contents = page_obj.get_contents()
+            if contents is not None:
+                stream = ContentStream(contents, page_obj.pdf)
+                for _args, operator in stream.operations:
+                    if (
+                        operator in PdfLoader._DRAW_OPERATORS
+                        or operator in PdfLoader._TEXT_OPERATORS
+                    ):
+                        return True
+            return False
+        except Exception:
+            # 畸形 PDF 对象：保守判为有内容（交 OCR 确认，不静默漏页）。
+            return True
+
+    def _apply_ocr_backfill(
+        self, file_path: Path, text: str, pages: list[str] | None
+    ) -> tuple[str, list[str] | None, dict[str, Any] | None]:
+        """D7 + D2 + D8：判定待 OCR 页 → 调后端 → 回填与元数据。
+
+        Returns:
+            ``(text, pages, ocr_meta)``：零页命中或无页被替换时原样返回
+            （``ocr_meta=None``）；有回填时 ``text`` 为逐页重拼结果、
+            ``pages`` 为回填后的逐页文本（供图片占位符按页落位）、
+            ``ocr_meta`` 为 D8 metadata 键。
+
+        Raises:
+            OcrError: ``on_error="fail"`` 且后端报失败时原样抛出首个异常
+                （由 ``IngestionPipeline._stage(STAGE_LOAD)`` 包装）。
+        """
+        assert self._ocr_config is not None  # __init__ 已保证与 backend 成对
+        cfg = self._ocr_config
+        started = time.perf_counter()
+        stats: dict[str, Any] = {
+            "triggered_pages": [],
+            "succeeded_pages": [],
+            "failed_pages": [],
+            "fallback_used": False,
+            "error": None,
+            "elapsed_ms": 0.0,
+        }
+        self._last_ocr_stats = stats
+
+        # 逐页文本：MarkItDown 路径（pages=None）补一次轻量 pypdf 逐页检查。
+        if pages is None:
+            page_texts = self._extract_with_pypdf(file_path)
+        else:
+            page_texts = list(pages)
+        # 页对象另开一次 PdfReader 取（视觉信号判定需要页对象本身）。
+        page_objs = PdfReader(str(file_path)).pages
+
+        target_indices = [
+            page_idx
+            for page_idx, page_text in enumerate(page_texts)
+            if self._should_ocr_page(
+                page_text,
+                page_objs[page_idx],
+                min_page_chars=cfg.min_page_chars,
+                skip_blank_pages=cfg.skip_blank_pages,
+            )
+        ]
+        stats["triggered_pages"] = target_indices
+        if not target_indices:
+            stats["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 3)
+            return text, pages, None
+
+        result = self._ocr_backend.ocr_pdf_pages(
+            file_path,
+            target_indices,
+            dpi=cfg.dpi,
+            lang=cfg.lang,
+            stop_on_error=(cfg.on_error == "fail"),
+        )
+        by_page: dict[int, OcrPageResult] = {p.page_index: p for p in result.pages}
+        stats["succeeded_pages"] = sorted(by_page)
+        stats["failed_pages"] = list(result.failed_pages)
+        stats["fallback_used"] = bool(result.failed_pages)
+        if result.errors:
+            stats["error"] = type(result.errors[0]).__name__
+        stats["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 3)
+
+        if cfg.on_error == "fail" and result.errors:
+            # D2 严格失败：首个异常原样抛出（已成功批次结果丢弃，整篇
+            # 不入库），由管线包装为 IngestionPipelineError(stage="load")。
+            raise result.errors[0]
+
+        if stats["fallback_used"]:
+            self._logger.warning(
+                "ocr fallback for %s: %d/%d triggered pages failed (%s); "
+                "failed pages keep original text; start the ocr sidecar and "
+                "re-ingest with scripts/ingest.py --path <file> --force",
+                file_path,
+                len(result.failed_pages),
+                len(target_indices),
+                stats["error"],
+            )
+
+        # 回填：OCR 返回非空文本的命中页整页替换；空文本 / 失败页保留原文。
+        merged = list(page_texts)
+        replaced: list[OcrPageResult] = []
+        for page_idx in target_indices:
+            page_result = by_page.get(page_idx)
+            if page_result is not None and page_result.text != "":
+                merged[page_idx] = page_result.text
+                replaced.append(page_result)
+        if not replaced:
+            # OCR 全部返回空文本：不写任何 OCR 键，沿用原 (text, pages)。
+            return text, pages, None
+
+        ocr_meta = self._build_ocr_metadata(result.engine, replaced)
+        self._last_engine = "pypdf"
+        return "\n\n".join(merged), merged, ocr_meta
+
+    @staticmethod
+    def _build_ocr_metadata(
+        engine: str, replaced: list[OcrPageResult]
+    ) -> dict[str, Any]:
+        """D8 metadata 键（仅在实际回填时调用；空 list 不写）。"""
+        meta: dict[str, Any] = {
+            "ocr_applied": True,
+            "ocr_pages": [r.page_index + 1 for r in replaced],
+            "ocr_engine": engine,
+        }
+        confidences = [r.confidence for r in replaced if r.confidence is not None]
+        if confidences:
+            meta["ocr_avg_confidence"] = round(sum(confidences) / len(confidences), 4)
+        return meta
 
     # ------------------------------------------------------------------
     # 图片提取与占位符插入
