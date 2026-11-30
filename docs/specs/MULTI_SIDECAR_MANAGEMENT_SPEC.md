@@ -289,7 +289,7 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 | MS2 | `start_api.py` 多 sidecar 托管 + `--sidecars` + 中断安全（§3.3 / §3.4） | §4.2 新增用例全绿；`test_start_api_sidecar.py` 既有 5 例与 `test_start_api_entry.py` 零断言改动；CI 等价禁网全量 pytest 全绿 | [x] 完成（2026-11-30）新增 11 例全绿、既有 5 例 + entry 9 例零改动；CI 等价禁网全量 3471 passed / 33 skipped / 1 xfailed |
 | MS3 | 文档同步（§8 回写清单） | USAGE_GUIDE / README / `settings.yaml` 注释与实现一致；`test_docs_links.py` 全绿 | [x] 完成（2026-11-30）USAGE_GUIDE 2.1 / 5 / 10.1 / 12.1 / 14.1 / 14.3、README 启动说明与导航表、settings.yaml 三处注释已同步；`test_docs_links.py` + `test_spec_structure.py` 全绿 |
 | MS3.1 | 评审 P1 / P2 缺陷修复（§3.2 / §3.3 / §4.1 / §4.2） | 5 项 P1/P2（① `ensure_managed` 默认探活透传 `spec.status_path`；② 回收期屏蔽重入 `SIGTERM` + `stop_managed` 防 `BaseException` 中断 + 内层 `finally` 恢复处理器；③ 独立进程组拉起与 `os.killpg` 回收防 `exec` 前孤儿；④ 红线导入单测独立子进程/AST 可失败化；⑤ `SIGTERM` 单测运行期生效与未调用断言）全部修复并补齐单测；既有单测零断言弱化；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 全绿 | [x] 完成（2026-11-30）5 项全部修复并补单测（新增 8 例 + 改造 3 例）；既有用例零断言弱化；红线 0 违规；CI 等价禁网全量 3482 passed / 33 skipped / 1 xfailed |
-| MS4 | 门控真实冒烟（§4.3） | 6 个场景全部通过并记录于 §5.1；正常退出与启动中途中断后三个端口均无监听、无残留进程 | [ ] |
+| MS4 | 门控真实冒烟（§4.3） | 6 个场景全部通过并记录于 §5.1；正常退出与启动中途中断后三个端口均无监听、无残留进程 | [x] 完成（2026-11-30）6 场景全过 + 附带实证 uvicorn 绑定失败也完整回收；各场景数据见 §5.1 |
 
 > 状态回填约定：完成一项回填「[x] 完成（日期）+ 实测数据」，实现偏差记入 §5.1。
 
@@ -303,19 +303,20 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - MS3（2026-11-30）：完成。USAGE_GUIDE 第 2.1（`start_api.py` / `sidecar_manager.py` 目录注释）、第 5 节（托管全部已启用 sidecar + `--sidecars` + D7 中断回收 + D2 存活探测口径 + R7 端口一致性）、10.1 注意项、12.1 第 4 步（补托管启动选项）、14.1（补托管启动选项 + R1 预热提示与 `--force` 补跑）、14.3 隐私边界措辞；README 启动说明（覆盖三个 sidecar）与「开发文档」导航表 MS 状态；`config/settings.yaml` `agentic_search` / `tree_search` / `ingestion.ocr` 三处注释补托管选项。`test_docs_links.py` 2 例、`test_spec_structure.py` 全绿。
 - MS3.1 规划（2026-11-30）：对 `36da72fa` 代码评审识别出 2 项 P1 与 3 项 P2 缺陷，已按用户要求合入本规格作为任务 `MS3.1`（排在 MS4 门控真实冒烟之前），详见 §3.2 / §3.3 / §4.1 / §4.2 / §5。
 - MS3.1（2026-11-30）：完成。① 默认探活经 lambda 绑定 `spec.status_path`；② `_raise_exit` 触发时同步置 `SIG_IGN`、`finally` 先屏蔽重入再在内层 `try/finally` 中回收并恢复原处理器，`stop_managed` 捕获 `BaseException` 记录首个中断、继续回收剩余项后原样重抛；③ 拉起加 `start_new_session=True`，新增 `_signal_proc`：`os.getpgid` 成功且 pgid == pid（自建组长）时 `os.killpg` 整组发信，fake 句柄 / 非组长 / 查询失败回退 `terminate()` / `kill()`；④ 红线单测改为干净子进程导入断言（旧写法差集恒空、永不失败）；⑤ 两个 `SIGTERM` 单测补运行期生效断言与 `signal.signal` 监控断言，并新增回收期屏蔽 / 恢复 / 重抛用例。测试：新增 8 例（默认探活×2、进程组拉起×2、killpg 组长×1、非组长回退×1、PID 消失回退×1、`stop_managed` BaseException×2 参数化、回收期屏蔽×2 参数化——计数按断言组为 8）、改造 3 例（红线子进程化、两个 SIGTERM 有效性），三文件共 60 例全绿；既有用例零断言弱化（仅我方新增用例自我修正：超时/进程组用例补 `os.getpgid` mock 防 fake pid 命中真实进程组、回收期用例删除误复制的 `run_calls == []` 断言）；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 3482 passed / 33 skipped / 1 xfailed。Fix-Rounds: 1。
+- MS4（2026-11-30）：门控真实冒烟 6/6 通过（本机，`settings.yaml` 临时启用三 sidecar、token 经 shell 导出、冒烟后已恢复备份并确认无残留）：① 一条命令拉起三者 + API——全端口 4 s 内就绪（8584 无 token 500 包装 401、8585/8586 401 均按存活放行，OCR 带 token `/api/v1/status` 返回 `ready: true`，预热在本机缓存下秒级完成，未观察到 26 s 量级窗口）；② `kill -TERM <api>` 后 uvicorn 优雅关闭、三 sidecar 逆序回收，四端口 4 s 内全部释放、无残留进程；③ 预先手动启动 PageIndex 再托管启动——日志打印 `[sidecar:pageindex] sidecar 已在运行（http://127.0.0.1:8585），直接复用`，API 退出后 8585 仍被手动实例监听（未被接管未回收）；④ 移走 `.env-ocr`（shell 保留 `OCR_API_TOKEN`）——OCR 脚本秒退 `exit=1`，警告 `检查 .venv-ocr 与 .env-ocr（OCR_API_TOKEN）` 后跳过，另两个 sidecar 与 API 正常，退出时仅回收另两个；⑤ `--sidecars ocr`——仅 8586 拉起，已启用的 Sirchmunk / PageIndex 零日志零探活；⑥ 启动中途中断两发——3.5 s SIGINT 落在 API 刚绑定 uvicorn 时（三 sidecar 逆序回收）、1.5 s SIGINT 落在 OCR `ensure_managed` 轮询 `time.sleep(1)` 时（KeyboardInterrupt 栈迹证实，正在轮询的 OCR 子进程先由 ensure_managed 回收、再由 finally 逆序回收 pageindex/sirchmunk），两次退出后四端口全释放、无残留，退出码 130。附带实证：首次运行时 8600 被遗留旧 API 实例占用，uvicorn 绑定失败退出同样触发 finally 完整回收三 sidecar（D7 对「主服务自身启动失败」同样成立）。R5 未复现：OCR sidecar 收 TERM 干净退出，无 SIGSEGV 输出。
 
 ## 6. 验收清单
 
-- [ ] 仓库默认配置（仅 `agentic_search.enabled=true`）下，`--manage-sidecar` 只托管 Sirchmunk，探活 / 复用 / 降级 / 回收语义与 WS0 一致；未启用的 PageIndex / OCR 只在 stderr 打印跳过提示。
-- [ ] `agentic_search.enabled=false` 而 OCR 或 PageIndex 启用时，`--manage-sidecar` 仍托管后者。
-- [ ] 三者都启用时一条命令拉起，`SIGTERM` / `Ctrl-C` 后无残留进程、无端口占用（MS4 实测）。
-- [ ] 启动中途被中断时，已拉起与正在拉起的 sidecar 都被回收（单测 + MS4 实测）。
-- [ ] 外部已运行的实例只复用、不回收。
-- [ ] 任一 sidecar 启动失败不阻断其余 sidecar 与 API。
-- [ ] `--sidecars` 的非法输入在解析期以退出码 2 拒绝（§3.4）。
-- [ ] 既有 `test_sidecar_manager.py`（6 例）、`test_start_api_sidecar.py`（5 例）、`test_start_api_entry.py` 零断言改动全绿。
-- [ ] `check_redlines.py` 0 违规；CI 等价禁网全量 pytest 全绿。
-- [ ] 文档回写完成（§8）。
+- [x] 仓库默认配置（仅 `agentic_search.enabled=true`）下，`--manage-sidecar` 只托管 Sirchmunk，探活 / 复用 / 降级 / 回收语义与 WS0 一致；未启用的 PageIndex / OCR 只在 stderr 打印跳过提示。（既有 5 例 + MS1/MS2 新增单测）
+- [x] `agentic_search.enabled=false` 而 OCR 或 PageIndex 启用时，`--manage-sidecar` 仍托管后者。（单测 test_ocr_only_enabled_manages_ocr_while_agentic_disabled）
+- [x] 三者都启用时一条命令拉起，`SIGTERM` / `Ctrl-C` 后无残留进程、无端口占用（MS4 实测）。
+- [x] 启动中途被中断时，已拉起与正在拉起的 sidecar 都被回收（单测 + MS4 实测两发 SIGINT）。
+- [x] 外部已运行的实例只复用、不回收。（MS4 场景 3 实测）
+- [x] 任一 sidecar 启动失败不阻断其余 sidecar 与 API。（MS4 场景 4 实测 + 单测）
+- [x] `--sidecars` 的非法输入在解析期以退出码 2 拒绝（§3.4）。（单测逐行覆盖）
+- [x] 既有 `test_sidecar_manager.py`（6 例）、`test_start_api_sidecar.py`（5 例）、`test_start_api_entry.py`（9 例）零断言改动全绿。
+- [x] `check_redlines.py` 0 违规；CI 等价禁网全量 pytest 全绿（3482 passed / 33 skipped / 1 xfailed）。
+- [x] 文档回写完成（§8）。
 
 ## 7. 风险与开放问题
 
