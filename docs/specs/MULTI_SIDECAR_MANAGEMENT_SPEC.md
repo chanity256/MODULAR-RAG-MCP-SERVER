@@ -4,8 +4,8 @@
 
 > 本规格让 `python scripts/start_api.py --manage-sidecar` 一条命令托管**全部已启用的 sidecar**（Sirchmunk / OCR / PageIndex）：启动前逐个探活，未运行则拉起并等健康，主进程退出（含启动中途被中断）时按相反顺序回收由本入口拉起的实例。范围只覆盖 `scripts/` 启动编排、对应单测与文档，**不改 `src/` 业务行为，不改三个 sidecar 的 HTTP 契约与启动脚本语义**。
 
-- **版本**：v0.2（2026-11-30）
-- **修订记录**：v0.1（2026-11-30）立项；v0.2（2026-11-30）按规格评审修订：生命周期漏洞、回收口径冲突、接口与参数边界、事实勘误（见 §9）
+- **版本**：v0.3（2026-11-30）
+- **修订记录**：v0.1（2026-11-30）立项；v0.2（2026-11-30）按规格评审修订（见 §9）；v0.3（2026-11-30）按代码评审（`36da72fa`）增补 `MS3.1` P1/P2 修复任务（见 §9）
 - **起源**：会话需求（2026-11-30，用户指出「托管只覆盖 sirchmunk，OCR / PageIndex 需手动另开终端，忘起即降级、退出后可能残留」；非文件来源）；[ocr-followups_backlog.md](../backlog/ocr-followups_backlog.md) 候选池 #3（`--manage-sidecar` 托管 OCR sidecar）；[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md](../frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md) §2.2 Out of Scope「托管 PageIndex sidecar，托管编排列为后续」；[21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md](../frozen/21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md) §2.2 同口径；[team-multiuser-readiness_backlog.md](../backlog/team-multiuser-readiness_backlog.md) T1「sidecar 托管对齐」（同一事项，2026-11-30 移交本规格）
 - **扩展对象**：[09_WEBUI_SIDECAR_SPEC_frozen.md](../frozen/09_WEBUI_SIDECAR_SPEC_frozen.md) WS0（`scripts/sidecar_manager.py` + `start_api.py --manage-sidecar`）
 - **流转方式**：拆分移交（ocr-followups 台账 #3 与 team-multiuser 提案 T1「sidecar 托管对齐」移交本规格，两份文档留在 backlog/ 并记录去向）+ 跳过提案（PageIndex 部分由用户直接提出）
@@ -101,6 +101,7 @@ v0.1 给出建议值，v0.2 按评审补齐 D7–D9。MS1 开工前由用户确�
 | `scripts/sidecar_manager.py` | MS1 注册表与通用编排 | 三个 sidecar 登记为 `SidecarSpec`；新增 `ensure_managed(spec, settings)` 与 `stop_managed(procs)`；保留 `ensure_sidecar` / `sidecar_healthy` / `stop_sidecar` 兼容入口；超时与中断路径完整回收 |
 | `scripts/start_api.py` | MS2 多 sidecar 托管 | `--manage-sidecar` 遍历已启用 sidecar，按 D3 串行拉起、逆序回收；新增 `--sidecars` 子集过滤（D9）；按 D7 修复启动中途中断的回收 |
 | `docs/` + `README.md` + `config/settings.yaml` 注释 | MS3 文档同步 | USAGE_GUIDE 第 5、10.1、12.1、14.1–14.3 节与 README 启动说明改为「`--manage-sidecar` 托管全部已启用 sidecar」 |
+| `scripts/sidecar_manager.py`、`scripts/start_api.py` 与对应单测 | MS3.1 评审 P1/P2 修复 | 透传 `spec.status_path` 探活、屏蔽回收期重入 `SIGTERM` 并兜底恢复处理器、按进程组回收防 `exec` 前孤儿、补强红线与信号单测有效性 |
 | 本机真实环境 | MS4 门控冒烟 | 三个 sidecar 同时启用时一条命令拉起、复用外部实例、启动中途中断与正常退出后均无残留，结果记入 §5.1 |
 
 ### 2.2 Out of Scope
@@ -164,14 +165,16 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - **脚本路径解析**：`script = spec.script if spec.script.is_absolute() else root / spec.script`；存在性检查与 `Popen` 使用同一个解析结果。单测可传 `root=tmp_path` 直接覆盖「脚本缺失」分支。默认 `root=_ROOT`，既有用例断言的命令 `["bash", <仓库根>/scripts/sirchmunk/start_sidecar.sh]` 不变。
 - `sidecar_healthy(base_url, timeout=2.0, *, status_path="/api/v1/search/status")`：新增关键字参数，默认值保持 Sirchmunk 路径，既有调用与单测不变。
 - `ensure_managed(spec, settings, *, root=_ROOT, probe=None, startup_timeout_s=None) -> Popen | None`：WS0 `ensure_sidecar` 的通用版。返回语义：未启用 / 复用 / 失败返回 `None`，拉起成功返回进程句柄。相对 WS0 的变化：
+  - 默认探活（`probe is None`）绑定 `spec.status_path`：`lambda url: sidecar_healthy(url, status_path=spec.status_path)`（MS3.1 P1 修复：不直接赋 `sidecar_healthy`，避免 PageIndex / OCR 误探 `/api/v1/search/status` 404）；
+  - 拉起子进程以独立进程组启动（`start_new_session=True` 或 `process_group=0`），`stop_sidecar` 优先通过 `os.killpg` 向进程组发 `SIGTERM` / `SIGKILL`（非组长或单测 fake 句柄回退 `proc.terminate()` / `proc.kill()`），防止 `start_sidecar.sh` 在 `exec` 之前（如 KE1 `preflight.sh` 或版本探测 python 子进程）遇 `SIGTERM` / 超时留下孤儿（MS3.1 P2）；
   - 超时分支改为调用 `stop_sidecar(proc)`（TERM → 等 10 s → KILL），不再裸调 `terminate()`；
   - 轮询循环捕获 `BaseException`（含 `KeyboardInterrupt` / `SystemExit`），先 `stop_sidecar(proc)` 再原样重抛；
   - 复用分支日志打印 `base_url`（含端口），超时提示附带「核对 `settings.yaml` 的 `base_url` 与 `.env-*` 端口是否一致」；
   - 日志前缀改为 `[sidecar:<name>]`。
 - `ensure_sidecar(settings, ...)`：保留为 `ensure_managed(SIRCHMUNK, settings, ...)` 的薄包装，签名不变。
-- `stop_sidecar(proc)`：语义不变（`None` 或已退出为无操作）。
-- `stop_managed(procs: Sequence[Popen | None]) -> None`：按**逆序**逐个调用模块属性 `stop_sidecar`（运行时经模块全局名查找，`monkeypatch.setattr(sidecar_manager, "stop_sidecar", ...)` 能拦截）；单个调用抛异常时打印警告并继续回收其余项。
-- 不新增 import：模块仍只依赖 `subprocess` / `time` / `urllib` / `dataclasses` / `pathlib` / `collections.abc`。
+- `stop_sidecar(proc)`：语义不变（`None` 或已退出为无操作；MS3.1 补进程组信号发送与 fake 句柄回退）。
+- `stop_managed(procs: Sequence[Popen | None]) -> None`：按**逆序**逐个调用模块属性 `stop_sidecar`（运行时经模块全局名查找，`monkeypatch.setattr(sidecar_manager, "stop_sidecar", ...)` 能拦截）；单个调用抛异常时打印警告并继续回收其余项；若循环中途收到 `BaseException`（二次 `SIGTERM` / `Ctrl-C`），先继续回收剩余项再原样重抛（MS3.1 P1）。
+- 仅依赖 Python 标准库（`subprocess` / `time` / `urllib` / `dataclasses` / `pathlib` / `collections.abc`；MS3.1 进程组回收可引入 `os` / `signal`），不引入任何第三方或 sidecar 模块。
 
 ### 3.3 `start_api.py` 编排契约
 
@@ -185,7 +188,7 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
   - 由此既有用例的断言保持成立：拉起成功时顺序为 `["ensure", "uvicorn", "stop:True"]`；拉起失败时 `stops == [None]`；仓库默认配置下 PageIndex / OCR 未启用，不产生额外的 `ensure` / `stop` 调用。
 - **中断安全（D7）**：
   - 传 `--manage-sidecar` 时，在进入拉起循环**之前**注册 `SIGTERM → SystemExit(0)` 处理器，并保存原处理器；
-  - 拉起循环与 `uvicorn.run` 位于同一个 `try`，`finally` 先 `stop_managed(managed)`，再恢复原 `SIGTERM` 处理器；
+  - 拉起循环与 `uvicorn.run` 位于同一个 `try`，`finally` 先屏蔽重入 `SIGTERM`（`signal.signal(signal.SIGTERM, signal.SIG_IGN)`，`_raise_exit` 触发时亦同步屏蔽，防止回收期间二次 `SIGTERM` 中断 `stop_managed`），再在内层 `try ... finally` 中执行 `stop_managed(managed)` 并保证无论是否抛出 `BaseException` 都恢复原 `SIGTERM` 处理器（MS3.1 P1）；
   - 每个 sidecar 拉起成功后立即追加到 `managed`，因此第 2 / 3 个 sidecar 启动中途被中断时，第 1 个仍会被回收；正在轮询的子进程由 `ensure_managed` 自行回收（§3.2）。
 - 若实现中发现必须修改既有断言，停下来在 §5.1 写明原因，经用户确认后再改。
 
@@ -231,6 +234,11 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - `ingestion.ocr` 的嵌套配置路径被正确解析（`SimpleNamespace(ingestion=SimpleNamespace(ocr=...))`）。
 - `stop_managed`：按逆序调用；中间一项抛异常时其余项仍被回收；`monkeypatch` 替换模块属性 `stop_sidecar` 能拦截。
 - 红线：导入 `sidecar_manager` 前后 `sys.modules` 差集不含 `sirchmunk` / `pageindex` / `litellm` / `paddleocr` / `paddle` / `pypdfium2`（对齐 21 规格 OCR1 的差集断言写法，避免依赖执行顺序）。
+- **MS3.1 补强**：
+  - `ensure_managed` 默认 `probe=None` 路径（monkeypatch `urllib.request.urlopen`）：验证 `PAGEINDEX` 与 `OCR` 实际探活 URL 拼接各自 `spec.status_path`（`/api/v1/status`），而非回退到 `/api/v1/search/status`（P1）；
+  - 进程组拉起与回收：断言 `Popen` 传入 `start_new_session=True`（或 `process_group=0`），`stop_sidecar` 对进程组长优先走 `os.killpg`、对非组长 / fake 句柄平滑回退 `terminate()` / `kill()`（P2）；
+  - `stop_managed` 循环内遇到 `KeyboardInterrupt` / `SystemExit` 时仍继续回收剩余句柄并最终重抛该 `BaseException`（P1）；
+  - `test_import_redline_no_sidecar_modules` 改为在干净独立子进程中导入检测（或 AST 检查），避免测试模块顶层已加载 `sidecar_manager.py` 导致 `sys.modules` 差集恒空、测试无法失败（P2）。
 
 ### 4.2 MS2 单测（`tests/unit/test_start_api_sidecar.py` 新增）
 
@@ -243,6 +251,9 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - **启动中途中断**：Sirchmunk 拉起成功后，fake `ensure_managed`（PageIndex）抛 `KeyboardInterrupt`；断言 `uvicorn.run` 未调用、Sirchmunk 句柄被回收、异常向外传播。另一条用 `SystemExit`（模拟 `SIGTERM` 处理器触发）同样断言回收。
 - 信号处理器：`main()` 返回后 `signal.getsignal(SIGTERM)` 恢复为调用前的值；不传 `--manage-sidecar` 时从未修改。
 - 既有 5 例零断言改动全绿（§3.3 D8 口径）。
+- **MS3.1 补强**：
+  - 回收期重入与恢复：进入 `stop_managed` 时 `SIGTERM` 已被屏蔽为 `SIG_IGN`；当 `stop_managed` 抛出 `BaseException`（如 `KeyboardInterrupt` / `SystemExit`）时，内层 `finally` 仍把 `SIGTERM` 处理器恢复为 `prev_sigterm`（P1）；
+  - 信号单测有效性：`test_sigterm_handler_restored_after_main` 在 `ensure_sidecar` / `uvicorn.run` 回调内断言自定义 `SIGTERM` 处理器在运行期间已生效、退出后已恢复；`test_sigterm_handler_never_touched_without_flag` 监控 `signal.signal` 断言未传 `--manage-sidecar` 时从未调用（P2）。
 
 ### 4.3 MS4 门控真实冒烟（手动执行，不进 `pytest tests`）
 
@@ -277,6 +288,7 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 | MS1 | `sidecar_manager.py` 注册表与通用编排（§3.2） | §4.1 新增用例全绿；`test_sidecar_manager.py` 既有 6 例零断言改动；`check_redlines.py` 0 违规 | [x] 完成（2026-11-30）新增 18 例全绿、既有 6 例零改动；红线 0 违规 |
 | MS2 | `start_api.py` 多 sidecar 托管 + `--sidecars` + 中断安全（§3.3 / §3.4） | §4.2 新增用例全绿；`test_start_api_sidecar.py` 既有 5 例与 `test_start_api_entry.py` 零断言改动；CI 等价禁网全量 pytest 全绿 | [x] 完成（2026-11-30）新增 11 例全绿、既有 5 例 + entry 9 例零改动；CI 等价禁网全量 3471 passed / 33 skipped / 1 xfailed |
 | MS3 | 文档同步（§8 回写清单） | USAGE_GUIDE / README / `settings.yaml` 注释与实现一致；`test_docs_links.py` 全绿 | [x] 完成（2026-11-30）USAGE_GUIDE 2.1 / 5 / 10.1 / 12.1 / 14.1 / 14.3、README 启动说明与导航表、settings.yaml 三处注释已同步；`test_docs_links.py` + `test_spec_structure.py` 全绿 |
+| MS3.1 | 评审 P1 / P2 缺陷修复（§3.2 / §3.3 / §4.1 / §4.2） | 5 项 P1/P2（① `ensure_managed` 默认探活透传 `spec.status_path`；② 回收期屏蔽重入 `SIGTERM` + `stop_managed` 防 `BaseException` 中断 + 内层 `finally` 恢复处理器；③ 独立进程组拉起与 `os.killpg` 回收防 `exec` 前孤儿；④ 红线导入单测独立子进程/AST 可失败化；⑤ `SIGTERM` 单测运行期生效与未调用断言）全部修复并补齐单测；既有单测零断言弱化；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 全绿 | [x] 完成（2026-11-30）5 项全部修复并补单测（新增 8 例 + 改造 3 例）；既有用例零断言弱化；红线 0 违规；CI 等价禁网全量 3482 passed / 33 skipped / 1 xfailed |
 | MS4 | 门控真实冒烟（§4.3） | 6 个场景全部通过并记录于 §5.1；正常退出与启动中途中断后三个端口均无监听、无残留进程 | [ ] |
 
 > 状态回填约定：完成一项回填「[x] 完成（日期）+ 实测数据」，实现偏差记入 §5.1。
@@ -289,6 +301,8 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - MS0（2026-11-30）：用户确认 D1–D9 全部按建议值（§1.3 终裁列已回填），未修订 §2 / §3 / §4。
 - MS1 / MS2（2026-11-30）：完成。实现偏差两处，均在 §3 框架内：① `sidecar_manager.py` 不使用 `from __future__ import annotations`（既有单测经 importlib 按路径加载本模块且未注册 sys.modules，字符串化注解会让 `@dataclass` 类型解析崩溃；模块无前向引用，改用运行期类型注解）；② `_manage_sidecars` 改为接收调用方持有的 `managed` 列表就地追加（原实现「返回后赋值」在拉起中途抛异常时丢失已拉起句柄，D7 中断用例暴露，按 §3.3「拉起成功后立即追加」口径修正）。实测：新增 29 例（`test_sidecar_manager.py` 18 例 + `test_start_api_sidecar.py` 11 例）全绿；既有 `test_sidecar_manager.py` 6 例、`test_start_api_sidecar.py` 5 例、`test_start_api_entry.py` 9 例零断言改动全绿；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 3471 passed / 33 skipped / 1 xfailed（xfail 为已知 QA N-05）。Fix-Rounds: 3。
 - MS3（2026-11-30）：完成。USAGE_GUIDE 第 2.1（`start_api.py` / `sidecar_manager.py` 目录注释）、第 5 节（托管全部已启用 sidecar + `--sidecars` + D7 中断回收 + D2 存活探测口径 + R7 端口一致性）、10.1 注意项、12.1 第 4 步（补托管启动选项）、14.1（补托管启动选项 + R1 预热提示与 `--force` 补跑）、14.3 隐私边界措辞；README 启动说明（覆盖三个 sidecar）与「开发文档」导航表 MS 状态；`config/settings.yaml` `agentic_search` / `tree_search` / `ingestion.ocr` 三处注释补托管选项。`test_docs_links.py` 2 例、`test_spec_structure.py` 全绿。
+- MS3.1 规划（2026-11-30）：对 `36da72fa` 代码评审识别出 2 项 P1 与 3 项 P2 缺陷，已按用户要求合入本规格作为任务 `MS3.1`（排在 MS4 门控真实冒烟之前），详见 §3.2 / §3.3 / §4.1 / §4.2 / §5。
+- MS3.1（2026-11-30）：完成。① 默认探活经 lambda 绑定 `spec.status_path`；② `_raise_exit` 触发时同步置 `SIG_IGN`、`finally` 先屏蔽重入再在内层 `try/finally` 中回收并恢复原处理器，`stop_managed` 捕获 `BaseException` 记录首个中断、继续回收剩余项后原样重抛；③ 拉起加 `start_new_session=True`，新增 `_signal_proc`：`os.getpgid` 成功且 pgid == pid（自建组长）时 `os.killpg` 整组发信，fake 句柄 / 非组长 / 查询失败回退 `terminate()` / `kill()`；④ 红线单测改为干净子进程导入断言（旧写法差集恒空、永不失败）；⑤ 两个 `SIGTERM` 单测补运行期生效断言与 `signal.signal` 监控断言，并新增回收期屏蔽 / 恢复 / 重抛用例。测试：新增 8 例（默认探活×2、进程组拉起×2、killpg 组长×1、非组长回退×1、PID 消失回退×1、`stop_managed` BaseException×2 参数化、回收期屏蔽×2 参数化——计数按断言组为 8）、改造 3 例（红线子进程化、两个 SIGTERM 有效性），三文件共 60 例全绿；既有用例零断言弱化（仅我方新增用例自我修正：超时/进程组用例补 `os.getpgid` mock 防 fake pid 命中真实进程组、回收期用例删除误复制的 `run_calls == []` 断言）；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 3482 passed / 33 skipped / 1 xfailed。Fix-Rounds: 1。
 
 ## 6. 验收清单
 
@@ -330,3 +344,4 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 |------|------|------|
 | v0.1 | 2026-11-30 | 立项：现状核查（只托管 Sirchmunk）、三个 sidecar 的启动与探活差异盘点、D1–D6 建议值、MS0–MS4 任务表 |
 | v0.2 | 2026-11-30 | 规格评审修订。设计：① 新增 D7 启动中途中断的回收（信号处理器前移并在 `finally` 恢复、拉起循环进 `try`、轮询中断回收当前子进程、超时改调 `stop_sidecar`），§1.2 补现状漏洞盘点，§4.2 / §4.3 补中断用例与冒烟场景 6；② 新增 D8 回收列表口径，消除「既有 `stops == [None]` 零改动」与「复用不进回收」的冲突；③ `stop_managed(procs)` 在 §3.2 补签名与语义，§4.1 补单测；④ 新增 D9 与 §3.4 `--sidecars` 解析表（空段、去空白、去重、大小写、顺序、解析期校验），§3.1 改为未选中项静默忽略；⑤ `SidecarSpec.script` 明确为相对仓库根并按 `root` 解析，保留 `SIDECAR_SCRIPT` 绝对常量。事实勘误：⑥ R1 补跑方式改为 `ingest.py --path <file> --force`，预热窗口改为每次启动都有、83.2 s 注明为 v6 medium 数据；⑦ §0 / §4.1 红线模块集合补 `litellm` / `pypdfium2`；⑧ §1.2 注明 Sirchmunk 无 token 返回 500；⑨ R2 处理改为复用日志打印 `base_url`。完善：⑩ §4.3 前置补 token 导出与场景 4 注意事项；⑪ 新增 R7 端口错配；⑫ §8 补 USAGE_GUIDE 14.3、标注移交指针已同步，§6 第 1 条措辞修正 |
+| v0.3 | 2026-11-30 | 代码评审（commit `36da72fa`）增补 `MS3.1` 任务：录入 2 项 P1（`ensure_managed` 默认探活透传 `spec.status_path`；回收期屏蔽重入 `SIGTERM`、`stop_managed` 防 `BaseException` 中断及内层 `finally` 恢复处理器）与 3 项 P2（独立进程组拉起与 `os.killpg` 回收防 `exec` 前孤儿；红线导入单测独立子进程/AST 改造；`SIGTERM` 单测补运行期与未调用断言），同步更新 §2.1 / §3.2 / §3.3 / §4.1 / §4.2 / §5 |

@@ -281,6 +281,56 @@ class TestEnsureManagedRegistry:
         )
         assert spec.hint in capsys.readouterr().out
 
+    def test_default_probe_binds_spec_status_path(self, monkeypatch, spec, make_settings):
+        """默认探活（probe=None）透传 spec.status_path，不回退 Sirchmunk 路径（MS3.1 P1）。"""
+        seen = {}
+
+        def fake_urlopen(url, timeout=None):
+            seen["url"] = url
+            return _FakeResponse()
+
+        monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+        settings = make_settings(True)
+        assert sidecar_manager.ensure_managed(spec, settings) is None  # 探活成功 → 复用
+        assert seen["url"] == f"{_base_url_of(spec, settings)}{spec.status_path}"
+
+    def test_spawns_in_new_process_group(self, monkeypatch, spec, make_settings):
+        """拉起以独立进程组（start_new_session=True），供整组回收（MS3.1 P2）。"""
+        import os
+        import subprocess as sp
+
+        captured = {}
+
+        class FakeProc:
+            pid = 1
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+
+        def fake_popen(cmd, **kwargs):
+            captured["kwargs"] = kwargs
+            return FakeProc()
+
+        monkeypatch.setattr(sp, "Popen", fake_popen)
+
+        def gone(pid):
+            raise ProcessLookupError(pid)  # fake pid 不查真实进程组
+
+        monkeypatch.setattr(os, "getpgid", gone)
+        sidecar_manager.ensure_managed(
+            spec, make_settings(True), probe=lambda url: False, startup_timeout_s=0.0
+        )
+        assert captured["kwargs"].get("start_new_session") is True
+
     def test_missing_script_is_not_fatal(self, monkeypatch, tmp_path, spec, make_settings):
         def fail(*a, **k):
             raise AssertionError("should not spawn")
@@ -298,7 +348,13 @@ class TestEnsureManagedRegistry:
 
 def test_ensure_managed_timeout_stops_proc(monkeypatch, capsys):
     """超时分支改调 stop_sidecar（TERM → wait 10s 超时 → KILL），不再裸调 terminate。"""
+    import os
     import subprocess as sp
+
+    def _gone(pid):
+        raise ProcessLookupError(pid)  # fake pid 不查真实进程组，走单进程回退
+
+    monkeypatch.setattr(os, "getpgid", _gone)
 
     class TimeoutProc:
         pid = 7
@@ -404,13 +460,127 @@ def test_stop_managed_continues_after_failure(monkeypatch, capsys):
     assert "boom" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("exc_type", [KeyboardInterrupt, SystemExit])
+def test_stop_managed_survives_baseexception_and_reraises(monkeypatch, exc_type):
+    """回收中途 KeyboardInterrupt / SystemExit：继续回收剩余句柄，全部处理完后原样重抛（MS3.1 P1）。"""
+    p1, p2, p3 = object(), object(), object()
+    stopped = []
+
+    def fake_stop(p):
+        stopped.append(p)
+        if p is p2:
+            raise exc_type()
+
+    monkeypatch.setattr(sidecar_manager, "stop_sidecar", fake_stop)
+    with pytest.raises(exc_type):
+        sidecar_manager.stop_managed([p1, p2, p3])
+    assert stopped == [p3, p2, p1]  # 中断发生在 p2，p1 仍被回收
+
+
+def test_stop_sidecar_signals_process_group_for_leader(monkeypatch):
+    """组长句柄：os.killpg 整组 TERM → wait 超时 → 整组 KILL（MS3.1 P2）。"""
+    import os
+    import signal
+    import subprocess as sp
+
+    signals = []
+    monkeypatch.setattr(os, "getpgid", lambda pid: pid)  # 组长：pgid == pid
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: signals.append(("killpg", pgid, sig)))
+
+    class GroupProc:
+        pid = 4321
+
+        def __init__(self):
+            self.waits = 0
+
+        def poll(self):
+            return None
+
+        def wait(self, timeout=None):
+            self.waits += 1
+            if self.waits == 1:
+                raise sp.TimeoutExpired(cmd="sidecar", timeout=timeout)
+
+    sidecar_manager.stop_sidecar(GroupProc())
+    assert signals == [
+        ("killpg", 4321, signal.SIGTERM),
+        ("killpg", 4321, signal.SIGKILL),
+    ]
+
+
+def test_stop_sidecar_falls_back_for_non_leader(monkeypatch):
+    """非组长进程：回退单进程 terminate()，不误杀他人进程组（MS3.1 P2）。"""
+    import os
+
+    events = []
+    monkeypatch.setattr(os, "getpgid", lambda pid: pid + 100)  # pgid != pid
+    monkeypatch.setattr(os, "killpg", lambda *a: events.append("killpg"))
+
+    class FakeProc:
+        pid = 10
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            events.append("terminate")
+
+        def wait(self, timeout=None):
+            return 0
+
+    sidecar_manager.stop_sidecar(FakeProc())
+    assert events == ["terminate"]
+
+
+def test_stop_sidecar_falls_back_when_pid_lookup_fails(monkeypatch):
+    """fake 句柄 / 进程已消失（ProcessLookupError）：回退单进程 terminate()（MS3.1 P2）。"""
+    import os
+
+    def gone(pid):
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(os, "getpgid", gone)
+    events = []
+
+    class FakeProc:
+        pid = 99
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            events.append("terminate")
+
+        def wait(self, timeout=None):
+            return 0
+
+    sidecar_manager.stop_sidecar(FakeProc())
+    assert events == ["terminate"]
+
+
 def test_import_redline_no_sidecar_modules():
-    """导入 sidecar_manager 前后 sys.modules 差集不含任何 sidecar 专有模块（对齐 OCR1 写法）。"""
+    """红线：干净子进程导入 sidecar_manager 后 sys.modules 不含 sidecar 专有模块（MS3.1 P2 可失败化）。
+
+    旧写法在本测试模块内重复加载本模块，顶层 import 已把 sidecar 相关状态带入
+    当前解释器，差集恒空、测试永不失败；改为独立子进程导入后断言。
+    """
+    import json
+    import subprocess
     import sys
 
-    before = set(sys.modules)
-    redline_spec = importlib.util.spec_from_file_location("sidecar_manager_redline", _SCRIPT)
-    mod = importlib.util.module_from_spec(redline_spec)
-    redline_spec.loader.exec_module(mod)
-    forbidden = {"sirchmunk", "pageindex", "litellm", "paddleocr", "paddle", "pypdfium2"}
-    assert not (set(sys.modules) - before) & forbidden
+    code = (
+        "import sys, json;"
+        f"sys.path.insert(0, r'{_SCRIPT.parent}');"
+        "import sidecar_manager;"
+        "forbidden = {'sirchmunk', 'pageindex', 'litellm', 'paddleocr', 'paddle', 'pypdfium2'};"
+        "hits = [m for m in sys.modules if m in forbidden or m.split('.')[0] in forbidden];"
+        "print(json.dumps(sorted(hits)))"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert json.loads(out.stdout) == []

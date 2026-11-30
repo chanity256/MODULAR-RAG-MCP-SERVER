@@ -166,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
         # 信号处理优雅关闭、正常返回，finally 照样执行）。
         # MS D7：在进入拉起循环之前注册，启动中途被中断也走 finally 回收。
         def _raise_exit(signum: int, frame: object) -> None:
+            # MS3.1 P1：触发时同步屏蔽 SIGTERM，回收期间二次 kill 不再中断 stop_managed
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
             raise SystemExit(0)
 
         prev_sigterm = signal.signal(signal.SIGTERM, _raise_exit)
@@ -182,8 +184,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     finally:
         if args.manage_sidecar:
-            sidecar_manager.stop_managed(managed)
-            signal.signal(signal.SIGTERM, prev_sigterm)
+            # MS3.1 P1：先屏蔽回收期重入 SIGTERM；内层 finally 保证无论
+            # stop_managed 是否抛出（含 BaseException）都恢复原处理器。
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            try:
+                sidecar_manager.stop_managed(managed)
+            finally:
+                signal.signal(signal.SIGTERM, prev_sigterm)
 
 
 if __name__ == "__main__":

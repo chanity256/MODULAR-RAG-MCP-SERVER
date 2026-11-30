@@ -10,6 +10,8 @@ importlib 按路径加载本模块（未注册 sys.modules），字符串化注�
 ``@dataclass`` 的类型解析在 ``sys.modules`` 查找时崩溃；本模块无前向引用，直接用运行期类型。
 """
 
+import os
+import signal
 import subprocess
 import time
 import urllib.error
@@ -115,7 +117,13 @@ def ensure_managed(
         本调用拉起的 sidecar 进程（调用方负责在退出时回收）；
         未启用 / 复用外部实例 / 启动失败时返回 ``None``。
     """
-    _probe: Callable[[str], bool] = sidecar_healthy if probe is None else probe
+    _probe: Callable[[str], bool] = (
+        # 默认探活透传 spec.status_path（MS3.1 P1）：PageIndex / OCR 探 /api/v1/status，
+        # 不直接赋 sidecar_healthy 以免回退到 Sirchmunk 的 /api/v1/search/status。
+        (lambda url: sidecar_healthy(url, status_path=spec.status_path))
+        if probe is None
+        else probe
+    )
     _timeout_s = spec.startup_timeout_s if startup_timeout_s is None else startup_timeout_s
     config_path = ".".join(spec.settings_path)
     prefix = f"[sidecar:{spec.name}]"
@@ -135,7 +143,9 @@ def ensure_managed(
         return None
 
     print(f"{prefix} 启动 {spec.name} sidecar（{base_url}）……")
-    proc = subprocess.Popen(["bash", str(script)], cwd=str(root))
+    # 独立进程组（MS3.1 P2）：start_sidecar.sh 在 exec 之前可能还有 preflight /
+    # 版本探测等子进程，整组回收才能避免这些 exec 前孤儿残留。
+    proc = subprocess.Popen(["bash", str(script)], cwd=str(root), start_new_session=True)
     deadline = time.monotonic() + _timeout_s
     try:
         while time.monotonic() < deadline:
@@ -180,23 +190,59 @@ def ensure_sidecar(
     )
 
 
+def _signal_proc(proc: subprocess.Popen, sig: signal.Signals) -> None:
+    """向 sidecar 进程发信号：进程组长优先整组发送，fake 句柄 / 非组长回退单进程。
+
+    MS3.1 P2：拉起时 ``start_new_session=True`` 使服务进程为组长，``os.killpg``
+    能连同 ``exec`` 之前的子进程（preflight / 版本探测等）一起回收；
+    单测 fake 句柄或非组长进程回退 ``terminate()`` / ``kill()``。
+    """
+    _getpgid = getattr(os, "getpgid", None)
+    _killpg = getattr(os, "killpg", None)
+    if _getpgid is not None and _killpg is not None:
+        try:
+            pgid = _getpgid(proc.pid)
+        except (OSError, ProcessLookupError):
+            pgid = None
+        if pgid is not None and pgid == proc.pid:  # 仅对自建进程组（组长）整组发
+            try:
+                _killpg(pgid, sig)
+                return
+            except (OSError, ProcessLookupError):
+                pass  # 组已不存在：按单进程回退兜底
+    if sig == signal.SIGKILL:
+        proc.kill()
+    else:
+        proc.terminate()
+
+
 def stop_sidecar(proc: subprocess.Popen | None) -> None:
     """回收本入口拉起的 sidecar（先 TERM，10s 不退再 KILL）；``None`` 为无操作。"""
     if proc is None or proc.poll() is not None:
         return
     print("[sidecar] 停止 sidecar……")
-    proc.terminate()
+    _signal_proc(proc, signal.SIGTERM)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        _signal_proc(proc, signal.SIGKILL)
         proc.wait(timeout=5)
 
 
 def stop_managed(procs: Sequence[subprocess.Popen | None]) -> None:
-    """逆序回收托管列表（MS 规格 D8）；单个失败打印警告并继续回收其余项。"""
+    """逆序回收托管列表（MS 规格 D8）；单个失败打印警告并继续回收其余项。
+
+    MS3.1 P1：循环中途收到 ``BaseException``（回收期的二次 ``SIGTERM`` /
+    ``Ctrl-C``）不中断剩余回收，全部处理完后原样重抛。
+    """
+    interrupted: BaseException | None = None
     for proc in reversed(list(procs)):
         try:
             stop_sidecar(proc)
-        except Exception as exc:  # 回收失败不阻断其余 sidecar 的回收
-            print(f"[sidecar] 警告：回收 sidecar 进程失败（{exc!r}）")
+        except BaseException as exc:
+            if isinstance(exc, Exception):
+                print(f"[sidecar] 警告：回收 sidecar 进程失败（{exc!r}）")
+            elif interrupted is None:
+                interrupted = exc
+    if interrupted is not None:
+        raise interrupted

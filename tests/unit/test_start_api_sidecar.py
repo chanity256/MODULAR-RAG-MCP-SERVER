@@ -305,27 +305,82 @@ def test_interrupt_during_startup_recovers_and_propagates(monkeypatch, run_calls
 
 
 def test_sigterm_handler_restored_after_main(monkeypatch, run_calls):
-    """main() 返回后 SIGTERM 处理器恢复为调用前的值。"""
+    """运行期（拉起 / uvicorn / 回收）自定义 SIGTERM 处理器已生效且回收期屏蔽重入，退出后恢复（MS3.1 P2/P1）。"""
     import signal
 
     import sidecar_manager
 
     _inject_enabled(monkeypatch, agentic=True)
-    monkeypatch.setattr(sidecar_manager, "ensure_sidecar", lambda s: NamedProc("sirchmunk"))
-    monkeypatch.setattr(sidecar_manager, "stop_sidecar", lambda p: None)
+    seen = {}
+    proc = NamedProc("sirchmunk")
+
+    def fake_ensure(settings):
+        seen["during_ensure"] = signal.getsignal(signal.SIGTERM)
+        return proc
+
+    def fake_stop(p):
+        seen["during_stop"] = signal.getsignal(signal.SIGTERM)
+
+    monkeypatch.setattr(sidecar_manager, "ensure_sidecar", fake_ensure)
+    monkeypatch.setattr(sidecar_manager, "stop_sidecar", fake_stop)
+    monkeypatch.setattr(
+        uvicorn, "run", lambda app, **k: seen.setdefault("during_run", signal.getsignal(signal.SIGTERM))
+    )
     before = signal.getsignal(signal.SIGTERM)
 
     assert start_api.main(["--force", "--manage-sidecar"]) == 0
-    assert signal.getsignal(signal.SIGTERM) == before
+    assert seen["during_ensure"] is not before  # 拉起循环期自定义处理器已生效
+    assert seen["during_run"] is not before  # uvicorn 运行期仍生效
+    assert seen["during_stop"] == signal.SIG_IGN  # 回收期已屏蔽重入 SIGTERM（MS3.1 P1）
+    assert signal.getsignal(signal.SIGTERM) == before  # 退出后恢复
 
 
-def test_sigterm_handler_never_touched_without_flag(run_calls):
-    """不传 --manage-sidecar 时从未修改 SIGTERM 处理器。"""
+def test_sigterm_handler_never_touched_without_flag(monkeypatch, run_calls):
+    """不传 --manage-sidecar 时从未调用 signal.signal(SIGTERM, ...)（MS3.1 P2 有效性断言）。"""
     import signal
 
+    calls = []
+    real_signal = signal.signal
+
+    def spy(signum, handler):
+        calls.append(signum)
+        return real_signal(signum, handler)
+
+    monkeypatch.setattr(signal, "signal", spy)
     before = signal.getsignal(signal.SIGTERM)
+
     assert start_api.main(["--force"]) == 0
+    assert signal.SIGTERM not in calls
     assert signal.getsignal(signal.SIGTERM) == before
+
+
+@pytest.mark.parametrize("exc_type", [KeyboardInterrupt, SystemExit])
+def test_recycle_masks_sigterm_and_recovers_all_then_reraises(monkeypatch, run_calls, exc_type):
+    """回收期二次中断（MS3.1 P1）：SIGTERM 已屏蔽为 SIG_IGN、剩余句柄仍被回收、处理器恢复、异常重抛。"""
+    import signal
+
+    import sidecar_manager
+
+    _inject_enabled(monkeypatch, agentic=True, pageindex=True, ocr=True)
+    procs = {name: NamedProc(name) for name in ("sirchmunk", "pageindex", "ocr")}
+    monkeypatch.setattr(sidecar_manager, "ensure_sidecar", lambda s: procs["sirchmunk"])
+    monkeypatch.setattr(sidecar_manager, "ensure_managed", lambda spec, s: procs[spec.name])
+    seen = []
+
+    def fake_stop(p):
+        seen.append((p, signal.getsignal(signal.SIGTERM)))
+        if p is procs["pageindex"]:
+            raise exc_type()
+
+    monkeypatch.setattr(sidecar_manager, "stop_sidecar", fake_stop)
+    before = signal.getsignal(signal.SIGTERM)
+
+    with pytest.raises(exc_type):
+        start_api.main(["--force", "--manage-sidecar"])
+
+    assert [p for p, _ in seen] == [procs["ocr"], procs["pageindex"], procs["sirchmunk"]]
+    assert {mode for _, mode in seen} == {signal.SIG_IGN}  # 回收全程屏蔽重入
+    assert signal.getsignal(signal.SIGTERM) == before  # 处理器已恢复
 
 
 def test_sidecars_without_manage_flag_is_ignored(monkeypatch, run_calls, capsys):
