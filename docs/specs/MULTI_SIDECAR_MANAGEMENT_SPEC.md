@@ -82,15 +82,15 @@ v0.1 给出建议值，v0.2 按评审补齐 D7–D9。MS1 开工前由用户确�
 
 | 编号 | 决策点 | 建议 | 理由 | 终裁 |
 |------|--------|------|------|------|
-| D1 | `--manage-sidecar` 的语义 | **扩展为「托管全部已启用的 sidecar」**，仍为布尔开关；新增可选 `--sidecars sirchmunk,ocr,pageindex` 收窄范围 | 用户直觉是「一个开关管全部」；sidecar 是否需要由 `settings.yaml` 的 `enabled` 决定，已有唯一真相来源。保持布尔开关可让既有单测 `parse_args(["--manage-sidecar"]).manage_sidecar is True` 不变 | 待确认 |
-| D2 | 探活口径 | **只做存活探测**（任何 HTTP 响应即存活，沿用 WS0），不等待 OCR 预热 `ready: true` | 管理器不持有 token 也能工作；OCR 预热期间的请求已有 `503 warming_up → OcrUnavailableError → 降级` 的既定处理（21 规格 D2）。每次启动 OCR sidecar 都有一段预热窗口（`import paddleocr` 实测约 26 s，另加模型加载；首次还要下载权重），等预热会把 API 启动拖慢同样的时长 | 待确认 |
-| D3 | 拉起顺序 | **串行**：Sirchmunk → PageIndex → OCR；回收按相反顺序 | 串行实现与日志都简单；OCR / PageIndex 的 HTTP 在秒级起来（OCR 预热在后台线程），串行总耗时主要由 Sirchmunk 决定。并发拉起列为 Out of Scope | 待确认 |
-| D4 | 启动超时 | **每个 sidecar 独立超时常量**，三者默认 60 s（沿用 `SIDECAR_STARTUP_TIMEOUT_S`），登记在注册表；不进 `settings.yaml` | 超时只约束 HTTP 存活，60 s 对三者都足够；配置化没有已观察到的需求 | 待确认 |
-| D5 | 单个 sidecar 失败 | **不致命**：该 sidecar 警告并跳过，其余 sidecar 与主服务照常启动 | 与 WS0 同口径；各功能本身已有降级路径（agentic 降级、OCR `on_error: fallback`、longdoc 报不可用） | 待确认 |
-| D6 | sidecar 输出 | **继承主进程终端**（沿用 WS0），不重定向、不加前缀 | 改日志落盘需对齐 07 LG 规格的 `logs/app/` 分层，另立提案；三个 sidecar 启动横幅（`== start ... sidecar ==`）已能区分来源 | 待确认 |
-| D7 | 启动中途被中断 | **视同退出**：进入托管循环前注册 `SIGTERM` 处理器，拉起循环与 `uvicorn.run` 放在同一个 `try ... finally` 中；正在轮询的子进程由 `ensure_managed` 自己回收后重抛 | 否则串行拉起期间按 `Ctrl-C` 会留下孤儿进程，正是本规格要解决的问题 | 待确认 |
-| D8 | 回收列表口径 | **只有本入口拉起的非 `None` 句柄进入回收**；Sirchmunk 为兼容 WS0，额外保留「尝试过 Sirchmunk 就把 `ensure_sidecar` 的返回值（可能为 `None`）传给一次 `stop_sidecar`」，`None` 为无操作 | 保住既有用例 `stops == [None]` 零改动；「复用的实例不被回收」的判据统一为「从不对其收到非 `None` 句柄的 `stop_sidecar` 调用」，对进程无副作用 | 待确认 |
-| D9 | `--sidecars` 取值规则 | **解析期严格校验**：逗号分隔，每段去首尾空白，必须是小写注册表名；空串、空段（`","`、`"ocr,"`）、未知名、大小写不符一律 argparse 报错（退出码 2）；重复项去重；执行顺序固定按注册表 D3 顺序，与参数顺序无关 | 规则可机器判定，错误尽早暴露；顺序固定避免回收顺序随参数变化 | 待确认 |
+| D1 | `--manage-sidecar` 的语义 | **扩展为「托管全部已启用的 sidecar」**，仍为布尔开关；新增可选 `--sidecars sirchmunk,ocr,pageindex` 收窄范围 | 用户直觉是「一个开关管全部」；sidecar 是否需要由 `settings.yaml` 的 `enabled` 决定，已有唯一真相来源。保持布尔开关可让既有单测 `parse_args(["--manage-sidecar"]).manage_sidecar is True` 不变 ✅ 按建议确认（2026-11-30） |
+| D2 | 探活口径 | **只做存活探测**（任何 HTTP 响应即存活，沿用 WS0），不等待 OCR 预热 `ready: true` | 管理器不持有 token 也能工作；OCR 预热期间的请求已有 `503 warming_up → OcrUnavailableError → 降级` 的既定处理（21 规格 D2）。每次启动 OCR sidecar 都有一段预热窗口（`import paddleocr` 实测约 26 s，另加模型加载；首次还要下载权重），等预热会把 API 启动拖慢同样的时长 ✅ 按建议确认（2026-11-30） |
+| D3 | 拉起顺序 | **串行**：Sirchmunk → PageIndex → OCR；回收按相反顺序 | 串行实现与日志都简单；OCR / PageIndex 的 HTTP 在秒级起来（OCR 预热在后台线程），串行总耗时主要由 Sirchmunk 决定。并发拉起列为 Out of Scope ✅ 按建议确认（2026-11-30） |
+| D4 | 启动超时 | **每个 sidecar 独立超时常量**，三者默认 60 s（沿用 `SIDECAR_STARTUP_TIMEOUT_S`），登记在注册表；不进 `settings.yaml` | 超时只约束 HTTP 存活，60 s 对三者都足够；配置化没有已观察到的需求 ✅ 按建议确认（2026-11-30） |
+| D5 | 单个 sidecar 失败 | **不致命**：该 sidecar 警告并跳过，其余 sidecar 与主服务照常启动 | 与 WS0 同口径；各功能本身已有降级路径（agentic 降级、OCR `on_error: fallback`、longdoc 报不可用） ✅ 按建议确认（2026-11-30） |
+| D6 | sidecar 输出 | **继承主进程终端**（沿用 WS0），不重定向、不加前缀 | 改日志落盘需对齐 07 LG 规格的 `logs/app/` 分层，另立提案；三个 sidecar 启动横幅（`== start ... sidecar ==`）已能区分来源 ✅ 按建议确认（2026-11-30） |
+| D7 | 启动中途被中断 | **视同退出**：进入托管循环前注册 `SIGTERM` 处理器，拉起循环与 `uvicorn.run` 放在同一个 `try ... finally` 中；正在轮询的子进程由 `ensure_managed` 自己回收后重抛 | 否则串行拉起期间按 `Ctrl-C` 会留下孤儿进程，正是本规格要解决的问题 ✅ 按建议确认（2026-11-30） |
+| D8 | 回收列表口径 | **只有本入口拉起的非 `None` 句柄进入回收**；Sirchmunk 为兼容 WS0，额外保留「尝试过 Sirchmunk 就把 `ensure_sidecar` 的返回值（可能为 `None`）传给一次 `stop_sidecar`」，`None` 为无操作 | 保住既有用例 `stops == [None]` 零改动；「复用的实例不被回收」的判据统一为「从不对其收到非 `None` 句柄的 `stop_sidecar` 调用」，对进程无副作用 ✅ 按建议确认（2026-11-30） |
+| D9 | `--sidecars` 取值规则 | **解析期严格校验**：逗号分隔，每段去首尾空白，必须是小写注册表名；空串、空段（`","`、`"ocr,"`）、未知名、大小写不符一律 argparse 报错（退出码 2）；重复项去重；执行顺序固定按注册表 D3 顺序，与参数顺序无关 | 规则可机器判定，错误尽早暴露；顺序固定避免回收顺序随参数变化 ✅ 按建议确认（2026-11-30） |
 
 ## 2. 核心目标与范围
 
@@ -273,9 +273,9 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 
 | 编号 | 任务 | 验收标准 | 状态 |
 |------|------|----------|------|
-| MS0 | 前置决策 D1–D9 确认 | §1.3「终裁」列全部回填；如有推翻建议值，同步修订 §2 / §3 / §4 | [ ] |
-| MS1 | `sidecar_manager.py` 注册表与通用编排（§3.2） | §4.1 新增用例全绿；`test_sidecar_manager.py` 既有 6 例零断言改动；`check_redlines.py` 0 违规 | [ ] |
-| MS2 | `start_api.py` 多 sidecar 托管 + `--sidecars` + 中断安全（§3.3 / §3.4） | §4.2 新增用例全绿；`test_start_api_sidecar.py` 既有 5 例与 `test_start_api_entry.py` 零断言改动；CI 等价禁网全量 pytest 全绿 | [ ] |
+| MS0 | 前置决策 D1–D9 确认 | §1.3「终裁」列全部回填；如有推翻建议值，同步修订 §2 / §3 / §4 | [x] 完成（2026-11-30）D1–D9 全部按建议值确认 |
+| MS1 | `sidecar_manager.py` 注册表与通用编排（§3.2） | §4.1 新增用例全绿；`test_sidecar_manager.py` 既有 6 例零断言改动；`check_redlines.py` 0 违规 | [x] 完成（2026-11-30）新增 18 例全绿、既有 6 例零改动；红线 0 违规 |
+| MS2 | `start_api.py` 多 sidecar 托管 + `--sidecars` + 中断安全（§3.3 / §3.4） | §4.2 新增用例全绿；`test_start_api_sidecar.py` 既有 5 例与 `test_start_api_entry.py` 零断言改动；CI 等价禁网全量 pytest 全绿 | [x] 完成（2026-11-30）新增 11 例全绿、既有 5 例 + entry 9 例零改动；CI 等价禁网全量 3471 passed / 33 skipped / 1 xfailed |
 | MS3 | 文档同步（§8 回写清单） | USAGE_GUIDE / README / `settings.yaml` 注释与实现一致；`test_docs_links.py` 全绿 | [ ] |
 | MS4 | 门控真实冒烟（§4.3） | 6 个场景全部通过并记录于 §5.1；正常退出与启动中途中断后三个端口均无监听、无残留进程 | [ ] |
 
@@ -286,6 +286,8 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - v0.1（2026-11-30）：立项。现状核查结论见 §0 / §1.2。立项时已同步 [ocr-followups_backlog.md](../backlog/ocr-followups_backlog.md) #3 与 [backlog/README.md](../backlog/README.md) 的移交指针。
 - v0.2（2026-11-30）：按规格评审修订，补 D7–D9，详见 §9。
 - v0.2 补记（2026-11-30）：[team-multiuser-readiness_backlog.md](../backlog/team-multiuser-readiness_backlog.md)（PR #52 合入）T1「sidecar 托管对齐」与本规格为同一事项，按拆分移交承接，起源已补；规格内容不变。
+- MS0（2026-11-30）：用户确认 D1–D9 全部按建议值（§1.3 终裁列已回填），未修订 §2 / §3 / §4。
+- MS1 / MS2（2026-11-30）：完成。实现偏差两处，均在 §3 框架内：① `sidecar_manager.py` 不使用 `from __future__ import annotations`（既有单测经 importlib 按路径加载本模块且未注册 sys.modules，字符串化注解会让 `@dataclass` 类型解析崩溃；模块无前向引用，改用运行期类型注解）；② `_manage_sidecars` 改为接收调用方持有的 `managed` 列表就地追加（原实现「返回后赋值」在拉起中途抛异常时丢失已拉起句柄，D7 中断用例暴露，按 §3.3「拉起成功后立即追加」口径修正）。实测：新增 29 例（`test_sidecar_manager.py` 18 例 + `test_start_api_sidecar.py` 11 例）全绿；既有 `test_sidecar_manager.py` 6 例、`test_start_api_sidecar.py` 5 例、`test_start_api_entry.py` 9 例零断言改动全绿；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 3471 passed / 33 skipped / 1 xfailed（xfail 为已知 QA N-05）。Fix-Rounds: 3。
 
 ## 6. 验收清单
 
