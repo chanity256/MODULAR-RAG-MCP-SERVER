@@ -3,9 +3,13 @@
 
 # LLM 配置
 llm:
-  provider: azure            # azure | openai | ollama | deepseek
-  model: gpt-4o
-  # provider-specific 字段（azure_endpoint / api_key / base_url 等）在阶段 B 补齐
+  provider: openai           # OpenAI 兼容端点（OpenCode Go）
+  model: deepseek-v4.1-flash
+  base_url: https://opencode.ai/inference/go/openai/v1
+  api_key: ${OPENCODE_API_KEY}   # 从环境变量解析，不落盘
+  extra_headers:             # OpenCode Go 要求固定会话头，并建议自有 User-Agent
+    x-opencode-session: modular-rag-chat
+    User-Agent: modular-rag-mcp-server/1.0
 
 # Embedding 配置
 embedding:
