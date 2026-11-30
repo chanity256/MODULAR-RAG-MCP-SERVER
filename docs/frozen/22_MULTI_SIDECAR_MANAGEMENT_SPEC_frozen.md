@@ -1,6 +1,11 @@
-<!-- 开发中规格：多 sidecar 托管编排（MS 系列）。把 `start_api.py --manage-sidecar` 从只托管 Sirchmunk 扩展到 OCR、PageIndex 三个 sidecar。基线：fork/main @ 2108c5a（WS 系列 09 冻结、OCR 系列 21 冻结、PI 系列 19 冻结）。与其他规格的关系：承接 ocr-followups 候选池 #3（拆分移交）与 19 PI 规格 §2.2 Out of Scope 的「托管 PageIndex sidecar」；扩展 09 WS0 的托管编排，不改其既有语义。 -->
+<!-- 已收口冻结规格：多 sidecar 托管编排（MS 系列，2026-11-30 立项，2026-11-30 冻结，编号 22）。把 `start_api.py --manage-sidecar` 从只托管 Sirchmunk 扩展到 OCR、PageIndex 三个 sidecar：sidecar 注册表（SidecarSpec）+ 通用编排（探活 → 复用或拉起 → 等健康 → 逆序回收），可选 `--sidecars` 子集，启动中途中断（D7）与 uvicorn 启动失败均完整回收。基线：fork/main @ 2108c5a（WS 系列 09 冻结、OCR 系列 21 冻结、PI 系列 19 冻结）。与其他规格的关系：承接 ocr-followups 候选池 #3（拆分移交）与 19 PI 规格 §2.2 Out of Scope 的「托管 PageIndex sidecar」；扩展 09 WS0 的托管编排，不改其既有语义；不改 src/ 业务行为与三个 sidecar 的 HTTP 契约与启动脚本语义。改动 scripts/sidecar_manager.py、scripts/start_api.py 的 sidecar 托管链路前先读本规格。 -->
 
 # 多 sidecar 托管编排规格（MULTI_SIDECAR_MANAGEMENT / MS 系列）
+
+> **📌 冻结记录**
+>
+> - 冻结时间：2026-11-30
+> - 完成概要：MS0–MS4 共 6 项任务全部收口（MS0 前置决策 D1–D9 确认；MS1 `sidecar_manager.py` 注册表 + `ensure_managed` / `stop_managed` 通用编排；MS2 `start_api.py` 多 sidecar 托管 + `--sidecars` 子集 + D7 中断安全；MS3 USAGE_GUIDE / README / settings.yaml 文档同步；MS3.1 评审 5 项 P1/P2 修复——默认探活透传 `status_path`、回收期屏蔽重入 SIGTERM + 处理器兜底恢复、独立进程组 `os.killpg` 回收、红线子进程导入可失败化、SIGTERM 单测有效性；MS4 门控真实冒烟 6/6 通过，含中断双发与 uvicorn 绑定失败完整回收实证）。相关三测试文件 60 例全绿、既有用例零断言弱化；验收清单 10/10 全勾；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 3482 passed / 33 skipped / 1 xfailed。无遗留台账（§7 风险均为已接受口径或已实证未发生，R5 SIGSEGV 未复现）。
 
 > 本规格让 `python scripts/start_api.py --manage-sidecar` 一条命令托管**全部已启用的 sidecar**（Sirchmunk / OCR / PageIndex）：启动前逐个探活，未运行则拉起并等健康，主进程退出（含启动中途被中断）时按相反顺序回收由本入口拉起的实例。范围只覆盖 `scripts/` 启动编排、对应单测与文档，**不改 `src/` 业务行为，不改三个 sidecar 的 HTTP 契约与启动脚本语义**。
 
