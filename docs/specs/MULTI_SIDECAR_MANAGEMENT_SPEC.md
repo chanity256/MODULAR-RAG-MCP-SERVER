@@ -276,7 +276,7 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 | MS0 | 前置决策 D1–D9 确认 | §1.3「终裁」列全部回填；如有推翻建议值，同步修订 §2 / §3 / §4 | [x] 完成（2026-11-30）D1–D9 全部按建议值确认 |
 | MS1 | `sidecar_manager.py` 注册表与通用编排（§3.2） | §4.1 新增用例全绿；`test_sidecar_manager.py` 既有 6 例零断言改动；`check_redlines.py` 0 违规 | [x] 完成（2026-11-30）新增 18 例全绿、既有 6 例零改动；红线 0 违规 |
 | MS2 | `start_api.py` 多 sidecar 托管 + `--sidecars` + 中断安全（§3.3 / §3.4） | §4.2 新增用例全绿；`test_start_api_sidecar.py` 既有 5 例与 `test_start_api_entry.py` 零断言改动；CI 等价禁网全量 pytest 全绿 | [x] 完成（2026-11-30）新增 11 例全绿、既有 5 例 + entry 9 例零改动；CI 等价禁网全量 3471 passed / 33 skipped / 1 xfailed |
-| MS3 | 文档同步（§8 回写清单） | USAGE_GUIDE / README / `settings.yaml` 注释与实现一致；`test_docs_links.py` 全绿 | [ ] |
+| MS3 | 文档同步（§8 回写清单） | USAGE_GUIDE / README / `settings.yaml` 注释与实现一致；`test_docs_links.py` 全绿 | [x] 完成（2026-11-30）USAGE_GUIDE 2.1 / 5 / 10.1 / 12.1 / 14.1 / 14.3、README 启动说明与导航表、settings.yaml 三处注释已同步；`test_docs_links.py` + `test_spec_structure.py` 全绿 |
 | MS4 | 门控真实冒烟（§4.3） | 6 个场景全部通过并记录于 §5.1；正常退出与启动中途中断后三个端口均无监听、无残留进程 | [ ] |
 
 > 状态回填约定：完成一项回填「[x] 完成（日期）+ 实测数据」，实现偏差记入 §5.1。
@@ -288,6 +288,7 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 - v0.2 补记（2026-11-30）：[team-multiuser-readiness_backlog.md](../backlog/team-multiuser-readiness_backlog.md)（PR #52 合入）T1「sidecar 托管对齐」与本规格为同一事项，按拆分移交承接，起源已补；规格内容不变。
 - MS0（2026-11-30）：用户确认 D1–D9 全部按建议值（§1.3 终裁列已回填），未修订 §2 / §3 / §4。
 - MS1 / MS2（2026-11-30）：完成。实现偏差两处，均在 §3 框架内：① `sidecar_manager.py` 不使用 `from __future__ import annotations`（既有单测经 importlib 按路径加载本模块且未注册 sys.modules，字符串化注解会让 `@dataclass` 类型解析崩溃；模块无前向引用，改用运行期类型注解）；② `_manage_sidecars` 改为接收调用方持有的 `managed` 列表就地追加（原实现「返回后赋值」在拉起中途抛异常时丢失已拉起句柄，D7 中断用例暴露，按 §3.3「拉起成功后立即追加」口径修正）。实测：新增 29 例（`test_sidecar_manager.py` 18 例 + `test_start_api_sidecar.py` 11 例）全绿；既有 `test_sidecar_manager.py` 6 例、`test_start_api_sidecar.py` 5 例、`test_start_api_entry.py` 9 例零断言改动全绿；`check_redlines.py` 0 违规；CI 等价禁网全量 pytest 3471 passed / 33 skipped / 1 xfailed（xfail 为已知 QA N-05）。Fix-Rounds: 3。
+- MS3（2026-11-30）：完成。USAGE_GUIDE 第 2.1（`start_api.py` / `sidecar_manager.py` 目录注释）、第 5 节（托管全部已启用 sidecar + `--sidecars` + D7 中断回收 + D2 存活探测口径 + R7 端口一致性）、10.1 注意项、12.1 第 4 步（补托管启动选项）、14.1（补托管启动选项 + R1 预热提示与 `--force` 补跑）、14.3 隐私边界措辞；README 启动说明（覆盖三个 sidecar）与「开发文档」导航表 MS 状态；`config/settings.yaml` `agentic_search` / `tree_search` / `ingestion.ocr` 三处注释补托管选项。`test_docs_links.py` 2 例、`test_spec_structure.py` 全绿。
 
 ## 6. 验收清单
 

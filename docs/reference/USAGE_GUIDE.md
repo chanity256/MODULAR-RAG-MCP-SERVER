@@ -89,8 +89,8 @@ Modular-RAG-MCP-Server/
 │   ├── ingest.py             # 摄取（含 --sync / --prune / --dry-run / --retry-failed，见 2.2）
 │   ├── query.py              # 查询（--verbose / --agentic，见 2.3）
 │   ├── evaluate.py           # RAG 评估（golden set + composite 指标）
-│   ├── start_api.py          # Web UI / API 启动器（主界面，见第 10 章；--manage-sidecar 托管 sidecar）
-│   ├── sidecar_manager.py    # sidecar 共享托管编排（--manage-sidecar 实现，WS 系列）
+│   ├── start_api.py          # Web UI / API 启动器（主界面，见第 10 章；--manage-sidecar 托管全部已启用 sidecar）
+│   ├── sidecar_manager.py    # sidecar 共享托管编排（注册表 + 通用编排，--manage-sidecar 实现，WS0 + MS 系列）
 │   ├── eval_mode_router.py   # auto 模式决策质量评估（MR 系列，见第 11 章）
 │   ├── migrate_traces.py     # 旧单文件 trace 日志按日迁移（见 2.8）
 │   ├── sync_skills.py        # skill 镜像同步（.factory/skills/ → .claude/ + .github/，SD6）
@@ -321,7 +321,7 @@ agentic_search:
 
 ## 5. 日常启动与关闭
 
-**Web UI 路径**：`start_api.py` 默认**不托管** sidecar；启用 agentic 时先手动起 sidecar（下方分步第 1 步），再 `python scripts/start_api.py --serve-ui`。要一条命令全搞定，加 `--manage-sidecar`（WS0）：`agentic_search.enabled=true` 时自动拉起 sidecar → 等健康 → 启动 API，退出时回收由它拉起的 sidecar（已在外部运行的只复用、不接管；agentic 关闭时只打提示不报错）。
+**Web UI 路径**：`start_api.py` 默认**不托管** sidecar；启用 agentic 时先手动起 sidecar（下方分步第 1 步），再 `python scripts/start_api.py --serve-ui`。要一条命令全搞定，加 `--manage-sidecar`（WS0；MS 系列扩展）：遍历 sidecar 注册表，对**配置已启用**的 sidecar（Sirchmunk / PageIndex / OCR）逐个探活 → 复用或拉起 → 等健康 → 启动 API，退出（含启动中途 Ctrl-C / SIGTERM）时按逆序回收由它拉起的实例（已在外部运行的只复用、不接管；未启用的只打提示不报错）。可选 `--sidecars <name,...>`（如 `--sidecars ocr,pageindex`）只托管列出的子集。注意：托管只做**存活探测**（任何 HTTP 响应即算就绪），OCR sidecar 预热（模型加载）未完成前上传扫描件会命中 `503 warming_up` 并降级（见 14.1/14.2）；sidecar 实际监听端口由各自 `.env-*` 决定，须与 `settings.yaml` 的 `base_url` 保持一致，不一致时管理器会在错误端口轮询直至超时回收。
 
 手动分步启动（等效于上面的自动编排）：
 
@@ -453,7 +453,7 @@ python scripts/start_api.py --serve-ui
 - **`api.enabled` 默认 `false`**，此时 `start_api.py` 以退出码 2 拒绝启动。二选一：在 `config/settings.yaml` 设 `api.enabled: true`，或命令行追加 `--force`。
 - `--serve-ui` 覆盖 `api.serve_ui`；`frontend/out/index.html` 不存在时启动即 fail-fast（提示先构建）。
 - 其它覆盖：`--host` / `--port` / `--config`。
-- `start_api.py` 默认**不托管 sidecar**；用 Fast/Deep（Playground）或 `agentic_fast` / `agentic_deep`（Chat）需先手动起 sidecar（第 5 节），或加 `--manage-sidecar` 让启动器自动托管（拉起 / 等健康 / 退出回收）。
+- `start_api.py` 默认**不托管 sidecar**；用 Fast/Deep（Playground）、`agentic_fast` / `agentic_deep`（Chat）或 `longdoc`（Chat）需先手动起对应 sidecar（第 5 / 12.1 节），或加 `--manage-sidecar` 让启动器自动托管全部已启用的 sidecar（拉起 / 等健康 / 退出回收；`--sidecars` 可只托管子集）。
 - Chat 复用 `settings.yaml` 的 `llm:` 配置，hybrid 检索要求已摄取数据（第 2.2 节或 Ingestion Manager 页）。
 - **上传文件与 agentic 检索（AR1）**：上传落盘 `data/uploads/`，该目录默认已在 `agentic_search.allowed_roots` 白名单内——Agentic 模式可检索上传文件，命中内容会经 sidecar 发给外部 LLM（隐私边界见 4.4）；从白名单移除 `./data/uploads` 可关闭外发。
 - **删除联动（AR2）**：Ingestion Manager 或 `DELETE /documents/{id}` 删除上传文档时，源文件在上传目录内且无其他 collection 引用会一并删除（响应 `source_file_removed`）。
@@ -716,7 +716,7 @@ bash scripts/pageindex/setup_venv.sh    # 建 .venv-pageindex，装 pageindex 0.
 | `PAGEINDEX_PANDOC` / `PAGEINDEX_CHROMIUM` | 可选，覆盖两个可执行文件路径（留空则探测） |
 | `PAGEINDEX_RENDER_TIMEOUT_S` | 单篇 MD → PDF 转换超时，默认 600 |
 
-4. **启动 sidecar**（独立终端或 tmux；启动日志会打印实际 pageindex 版本）：
+4. **启动 sidecar**（独立终端或 tmux；启动日志会打印实际 pageindex 版本；也可改用 `start_api.py --manage-sidecar` 托管启动，退出时自动回收）：
 
 ```bash
 bash scripts/pageindex/start_sidecar.sh
@@ -841,11 +841,14 @@ bash scripts/ocr/setup_venv.sh
 # 2. 配置环境变量：cp scripts/ocr/env.example .env-ocr 后填写
 export OCR_API_TOKEN=<your-token>          # 主配置与 sidecar 两侧需一致
 
-# 3. 启动 sidecar（仅监听 127.0.0.1:8586 + Bearer 鉴权；启动时预热加载模型）
+# 3. 启动 sidecar（仅监听 127.0.0.1:8586 + Bearer 鉴权；启动时预热加载模型。
+#    也可改用 start_api.py --manage-sidecar 托管启动，退出时自动回收）
 bash scripts/ocr/start_sidecar.sh
 
 # 4. 主项目配置：config/settings.yaml 设 ingestion.ocr.enabled: true
 ```
+
+> **预热提示**：托管与手动启动都只等 HTTP 存活，不等模型预热完成（`import paddleocr` 实测约 26 s，另加模型加载；首次启用还要下载权重）。托管启动后请等 `GET /api/v1/status` 返回 `ready: true` 再上传扫描件；预热窗口内上传会命中 `503 warming_up` 并按 14.2 降级，事后用 `python scripts/ingest.py --path <file> --force` 补跑。
 
 ### 14.2 运行行为与配置
 
@@ -867,7 +870,7 @@ bash scripts/ocr/start_sidecar.sh
 - 推理完全在本机 sidecar 进程内完成（CPU），**文档页面图像与文字内容绝不离开本机**；sidecar 仅监听 loopback + Bearer 鉴权。
 - 主 venv 永不 `import paddleocr` / `paddle`（红线 `no-paddleocr-import`，`python scripts/check_redlines.py` 锁定）；重依赖只装在 `.venv-ocr`。
 - 首次搭建/启动时从公开模型源下载 PaddleOCR 权重属公开资源拉取，缓存后可完全离线运行。
-- 默认 `enabled: false`，仅显式开启并手动启动 sidecar 时生效。
+- 默认 `enabled: false`，仅显式开启，并手动启动或经 `--manage-sidecar` 托管启动 sidecar 时生效。
 
 ### 14.4 验证与冒烟
 
