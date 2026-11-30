@@ -6,9 +6,9 @@
 
 - **版本**：v0.2（2026-11-30）
 - **修订记录**：v0.1（2026-11-30）立项；v0.2（2026-11-30）按规格评审修订：生命周期漏洞、回收口径冲突、接口与参数边界、事实勘误（见 §9）
-- **起源**：会话需求（2026-11-30，用户指出「托管只覆盖 sirchmunk，OCR / PageIndex 需手动另开终端，忘起即降级、退出后可能残留」；非文件来源）；[ocr-followups_backlog.md](../backlog/ocr-followups_backlog.md) 候选池 #3（`--manage-sidecar` 托管 OCR sidecar）；[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md](../frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md) §2.2 Out of Scope「托管 PageIndex sidecar，托管编排列为后续」；[21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md](../frozen/21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md) §2.2 同口径
+- **起源**：会话需求（2026-11-30，用户指出「托管只覆盖 sirchmunk，OCR / PageIndex 需手动另开终端，忘起即降级、退出后可能残留」；非文件来源）；[ocr-followups_backlog.md](../backlog/ocr-followups_backlog.md) 候选池 #3（`--manage-sidecar` 托管 OCR sidecar）；[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md](../frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md) §2.2 Out of Scope「托管 PageIndex sidecar，托管编排列为后续」；[21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md](../frozen/21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md) §2.2 同口径；[team-multiuser-readiness_backlog.md](../backlog/team-multiuser-readiness_backlog.md) T1「sidecar 托管对齐」（同一事项，2026-11-30 移交本规格）
 - **扩展对象**：[09_WEBUI_SIDECAR_SPEC_frozen.md](../frozen/09_WEBUI_SIDECAR_SPEC_frozen.md) WS0（`scripts/sidecar_manager.py` + `start_api.py --manage-sidecar`）
-- **流转方式**：拆分移交（ocr-followups 台账 #3 移交本规格，台账留在 backlog/ 并记录去向）+ 跳过提案（PageIndex 部分由用户直接提出）
+- **流转方式**：拆分移交（ocr-followups 台账 #3 与 team-multiuser 提案 T1「sidecar 托管对齐」移交本规格，两份文档留在 backlog/ 并记录去向）+ 跳过提案（PageIndex 部分由用户直接提出）
 - **基线**：`fork/main` @ `2108c5a`；`--manage-sidecar` 只托管 Sirchmunk；`tests/unit/test_sidecar_manager.py` 6 例、`tests/unit/test_start_api_sidecar.py` 5 例
 - **任务前缀**：MS（Multi-Sidecar；与 A–I / S / IR / SX / WC / LG / WP / WS / SR / V / G / CMC / ERD / KE / MR / RA / EJR / AR / AC / PI / CER / OCR / SD 均不冲突）
 
@@ -285,6 +285,7 @@ SIDECAR_SCRIPT = _ROOT / SIRCHMUNK.script  # 保留模块级绝对路径常量�
 
 - v0.1（2026-11-30）：立项。现状核查结论见 §0 / §1.2。立项时已同步 [ocr-followups_backlog.md](../backlog/ocr-followups_backlog.md) #3 与 [backlog/README.md](../backlog/README.md) 的移交指针。
 - v0.2（2026-11-30）：按规格评审修订，补 D7–D9，详见 §9。
+- v0.2 补记（2026-11-30）：[team-multiuser-readiness_backlog.md](../backlog/team-multiuser-readiness_backlog.md)（PR #52 合入）T1「sidecar 托管对齐」与本规格为同一事项，按拆分移交承接，起源已补；规格内容不变。
 
 ## 6. 验收清单
 
