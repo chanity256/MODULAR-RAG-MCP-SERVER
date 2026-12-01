@@ -63,9 +63,9 @@ def create_app(
     container = services or ServiceContainer(settings)
 
     app = FastAPI(
-        title="Modular RAG API",
+        title="Switchyard API",
         version="0.1.0",
-        description="Web API for the Modular RAG knowledge hub (read-only resources).",
+        description="Web API for the Switchyard knowledge hub (read-only resources).",
     )
     app.state.container = container
     app.state.api_token = token

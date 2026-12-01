@@ -3,13 +3,13 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "modular-rag-mcp-server"
+name = "switchyard-mcp-server"
 version = "0.1.0"
-description = "Modular RAG MCP Server — pluggable, observable, local-first knowledge retrieval over MCP."
+description = "Switchyard — pluggable, observable, local-first knowledge retrieval over MCP."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "Modular RAG MCP Server" }]
+authors = [{ name = "Switchyard" }]
 keywords = ["rag", "mcp", "retrieval-augmented-generation", "model-context-protocol"]
 # Runtime dependencies are intentionally minimal in the skeleton (阶段 A).
 # Heavy deps (chromadb, openai, mcp) are added in later phases.
@@ -46,7 +46,7 @@ rerank = [
 ]
 
 [project.scripts]
-modular-rag-mcp-server = "mcp_server.server:main"
+switchyard-mcp-server = "mcp_server.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

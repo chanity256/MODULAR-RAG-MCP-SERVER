@@ -57,7 +57,7 @@ def _parse_sidecars(value: str) -> frozenset[str]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Start the Modular RAG FastAPI server.")
+    parser = argparse.ArgumentParser(description="Start the Switchyard FastAPI server.")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG_PATH), help="配置文件路径")
     parser.add_argument("--host", default=None, help="覆盖 api.host")
     parser.add_argument("--port", type=int, default=None, help="覆盖 api.port")
