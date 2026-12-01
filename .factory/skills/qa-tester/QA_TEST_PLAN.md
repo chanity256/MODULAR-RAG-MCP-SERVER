@@ -1,4 +1,4 @@
-# QA 专项测试计划 — Modular RAG MCP Server
+# QA 专项测试计划 — Switchyard
 
 > **版本**: 1.2（AI_NATIVE_SDLC_SPEC SD3.2：按与 pytest 逐条对照的结果订正与代码不符的步骤、配置键名和预期，I-03/I-04 标失效；对照表见 `QA_PYTEST_MAP.md`）  
 > **历史**: 1.1（SD3.1：A–F 标失效；G–O 的 Dashboard 步骤改为 Web UI / CLI 等价操作；脚本路径迁至单一来源 `.factory/skills/qa-tester/`）  

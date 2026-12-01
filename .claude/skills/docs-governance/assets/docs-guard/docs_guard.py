@@ -1,6 +1,6 @@
 """docs/ 变更守卫 hook（Droid Stop hook）——通用模板。
 
-安装（可选，先行项目为 MODULAR-RAG-MCP-SERVER）：复制本文件到
+安装（可选，先行项目为 Switchyard）：复制本文件到
 <项目>/.factory/hooks/docs_guard.py，同目录 hooks.json 复制到
 <项目>/.factory/hooks.json，然后定制三处：
 1. GUARD_TEST：项目的 drift guard 测试路径（建议按先例补一个离线单测：

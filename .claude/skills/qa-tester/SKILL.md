@@ -1,6 +1,6 @@
 ---
 name: qa-tester
-description: "Fully autonomous QA testing agent for Modular RAG MCP Server. Reads test cases from QA_TEST_PLAN.md, executes ALL test types automatically without human intervention — CLI commands, MCP protocol via subprocess JSON-RPC, provider switches, and data lifecycle checks. NOTE: the Dashboard UI test type (Streamlit AppTest, sections A–F) is RETIRED with Streamlit (2026-11-13) and must NOT be executed. Diagnoses failures, applies fixes with up to 3 retry rounds, and records results in QA_TEST_PROGRESS.md. Use when user says 'run QA', 'QA test', 'QA 测试', '执行测试', '跑测试', 'test and fix', or wants to execute QA test plan."
+description: "Fully autonomous QA testing agent for Switchyard. Reads test cases from QA_TEST_PLAN.md, executes ALL test types automatically without human intervention — CLI commands, MCP protocol via subprocess JSON-RPC, provider switches, and data lifecycle checks. NOTE: the Dashboard UI test type (Streamlit AppTest, sections A–F) is RETIRED with Streamlit (2026-11-13) and must NOT be executed. Diagnoses failures, applies fixes with up to 3 retry rounds, and records results in QA_TEST_PROGRESS.md. Use when user says 'run QA', 'QA test', 'QA 测试', '执行测试', '跑测试', 'test and fix', or wants to execute QA test plan."
 ---
 
 # QA Tester

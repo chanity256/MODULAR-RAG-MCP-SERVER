@@ -241,7 +241,7 @@ main ──▶ measure_process.py 读 git 历史 → docs/analysis/process-metri
 
 分支保护（`main`）：必须经 PR；`python`、`frontend` 为 required checks（`strict: false`）；`enforce_admins: true`（管理员同样受限）；禁止 force push 与删除分支；**不强制 Code Owners review**——仓库唯一 code owner 即 PR 作者，agent 也以同一账号推送，GitHub 不允许作者自审，强制该项要么卡死受保护路径的 PR，要么只能靠管理员绕过（等于没有门）。因此 CODEOWNERS 由「确定性」降级为「可见」（自动请求 owner 关注），门自身改动的兜底改为：CI 硬门 + PR diff 人工审视 + `REVIEW.md` 的 Important 规则。若日后引入独立的 bot 账号推送，可重新开启 Code Owners review 恢复确定性。
 
-推送注意：`gh` 的 OAuth token 无 `workflow` scope，HTTPS 推送含 `.github/workflows/` 改动的提交会被拒；改用 SSH（`git@github.com:chanity256/MODULAR-RAG-MCP-SERVER.git`）推送。
+推送注意：`gh` 的 OAuth token 无 `workflow` scope，HTTPS 推送含 `.github/workflows/` 改动的提交会被拒；改用 SSH（`git@github.com:chanity256/Switchyard.git`）推送。
 
 **workflow**：沿用提案命名 `.github/workflows/ci.yml`，触发条件 PR + push 默认分支，两个并行 job：
 

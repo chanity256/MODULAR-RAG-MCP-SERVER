@@ -1,9 +1,9 @@
 ---
 name: review-guidelines
-description: "Repository-specific code review guidelines for Modular RAG MCP Server, injected into every automated Droid PR review. Three passes (bugs, security, compliance with docs/frozen specs), P0-P3 severity, at most 5 P3 findings, excluded paths. Human-readable mirror: REVIEW.md at the repo root."
+description: "Repository-specific code review guidelines for Switchyard, injected into every automated Droid PR review. Three passes (bugs, security, compliance with docs/frozen specs), P0-P3 severity, at most 5 P3 findings, excluded paths. Human-readable mirror: REVIEW.md at the repo root."
 ---
 
-# Review guidelines（Modular RAG MCP Server）
+# Review guidelines（Switchyard）
 
 人读版本见仓库根 `REVIEW.md`；`review-checklist` 标记之间的内容与其逐字一致（`tests/unit/test_review_guidelines.py` 锁定）。
 
