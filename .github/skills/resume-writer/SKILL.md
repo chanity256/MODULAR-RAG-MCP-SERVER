@@ -12,8 +12,8 @@ description: "基于 Switchyard 项目生成定制化简历项目经历。结合
 ### Phase 1: 加载知识
 
 1. 读取 [references/resume_principles.md](references/resume_principles.md) — 四段式结构、技术标签、亮点挖掘策略、常见误区
-2. 读取 [references/project_highlights.md](references/project_highlights.md) — 10 大技术亮点（含话术方向和量化角度）
-3. 按需深读 `01_DEV_SPEC_frozen.md` 对应章节或源码补充模块细节
+2. 读取 [references/project_highlights.md](references/project_highlights.md) — 14 大技术亮点（含话术方向和量化角度）
+3. 按需深读 `docs/frozen/` 下对应冻结规格补充模块细节（`01_DEV_SPEC_frozen.md` 为主规格；另有 IR 摄取 / WC Chat / SX·KE·AC·AR Agentic / MR 模式路由 / PI 长文档 / CER 精排 / OCR / MS sidecar 编排 / SD 工程流程等专题规格），或读源码核实
 
 ### Phase 2: 用户画像采集
 
@@ -35,8 +35,8 @@ description: "基于 Switchyard 项目生成定制化简历项目经历。结合
 - 决定：背景段落叙事、包装方向、项目名称建议
 
 **问题 3 — 技术侧重**（多选）：
-- Hybrid Search / Rerank / MCP 协议 / 可插拔架构 / 多模态 / 可观测性 / 评估体系 / 工程化(TDD) / Agent 扩展 / Skill 驱动全流程
-- **建议默认勾选「Skill 驱动全流程」**：这是本项目区别于其他 RAG 项目的核心差异化亮点，展示 AI 工程化方法论与全生命周期自动化能力，面试官会对此印象深刻
+- Hybrid Search / Rerank / MCP 协议 / 可插拔架构 / 多模态 / 可观测性(Web UI) / 评估体系 / 工程化(TDD) / Agentic Search(Sidecar) / 检索模式路由(auto) / 长文档树检索(longdoc) / 多 sidecar 编排 / AI-Native SDLC(evals+CI) / Skill 驱动全流程
+- **建议默认勾选「Skill 驱动全流程」与「AI-Native SDLC」**：这是本项目区别于其他 RAG 项目的核心差异化亮点（8 个 Skill + 冻结规格驱动 + CI 确定性门 + Agent evals），展示 AI 工程化方法论与全生命周期自动化能力，面试官会对此印象深刻
 - 决定：哪 3-5 个亮点写入 bullet points
 
 **问题 4 — 特殊要求**（自由文本）：
@@ -51,12 +51,12 @@ description: "基于 Switchyard 项目生成定制化简历项目经历。结合
 
 | 岗位方向 | 优先亮点 |
 |---------|---------|
-| RAG Engineer | 亮点1(Hybrid Search) → 3(Ingestion) → 5(多模态) → 7(评估) → 11(Skill 驱动) |
-| Backend / 架构 | 亮点2(可插拔架构) → 9(工程化) → 11(Skill 驱动) → 6(可观测性) → 8(DocumentManager) |
-| Agent Engineer | 亮点10(Agent) → 11(Skill 驱动) → 4(MCP) → 1(Hybrid Search) → 2(可插拔架构) |
-| MLE / LLM App | 亮点1(Hybrid Search) → 3(Ingestion) → 5(多模态) → 11(Skill 驱动) → 2(可插拔架构) |
+| RAG Engineer | 亮点1(Hybrid+精排) → 3(Ingestion+OCR) → 13(长文档树检索) → 5(多模态) → 7(评估) |
+| Backend / 架构 | 亮点2(可插拔架构) → 14(多 sidecar 编排) → 9(工程化) → 11(Skill 驱动) → 6(可观测性) → 8(DocumentManager) |
+| Agent Engineer | 亮点10(Agentic Search) → 11(Skill 驱动+SDLC) → 12(模式路由) → 4(MCP) → 1(Hybrid) |
+| MLE / LLM App | 亮点1(Hybrid+精排) → 3(Ingestion+OCR) → 12(模式路由) → 5(多模态) → 2(可插拔架构) |
 
-> **注意**：亮点 11（Skill 驱动全流程）是所有岗位方向的通用加分项，展示 AI 工程化思维与全流程自动化能力。无论用户选择哪个岗位方向，当用户勾选了「Skill 驱动全流程」时，必须将亮点 11 纳入最终 bullet points。
+> **注意**：亮点 11（Skill 驱动全流程 + AI-Native SDLC）是所有岗位方向的通用加分项；亮点 14（多 sidecar 进程隔离编排）对后端/基础设施方向同样是强差异化项。无论用户选择哪个岗位方向，当用户勾选了「Skill 驱动全流程」时，必须将亮点 11 纳入最终 bullet points。
 
 用户的"技术侧重"多选结果优先覆盖默认排序。
 
@@ -112,11 +112,15 @@ description: "基于 Switchyard 项目生成定制化简历项目经历。结合
 | 检索准确率提升 | 15%-30% | Hit Rate@10 or MRR 提升 |
 | 响应延迟 | 500ms-1500ms | 端到端单次查询 |
 | 文档规模 | 1000-50000 篇 | 视业务场景调整 |
-| 测试覆盖 | 1200+ 用例 | 项目实际数据 |
-| 组件支持数 | 4+ LLM Provider | 项目实际数据 |
-| Skill 覆盖度 | 5 大 Skill | 编码/测试/配置/打包/文档全覆盖 |
-| AI 自动完成任务数 | 68 个子任务 | DEV_SPEC 定义的全部任务 |
-| 开发周期压缩 | 2 个月业余时间 | 全流程 Skill 驱动 |
+| 测试覆盖 | 3000+ 用例 | 项目实际数据（当前 3012 passed） |
+| 组件支持数 | 4+ LLM Provider / 11 组件族 | 项目实际数据 |
+| 检索模式数 | 5 种 | auto / hybrid / agentic fast / agentic deep / longdoc |
+| Sidecar 数 | 3 个 | sirchmunk / pageindex / ocr 进程隔离托管 |
+| Skill 覆盖度 | 8 个 Skill | 编码/测试/文档治理/评审/学习/简历等全流程 |
+| 冻结规格数 | 21 份 | docs/frozen/ 01–23 编号规格 |
+| Agent evals | 5 用例 × 3 次，3 取 2 | 真实模型判据化评估 + baseline 门禁 |
+| AI 自动完成任务数 | 68 个子任务（DEV_SPEC A–I）+ 后续各规格系列 | 均由 Skill 驱动交付 |
+| 开发周期压缩 | 2 个月业余时间 | 全流程 Skill 驱动，持续交付 21 份规格 |
 
 标注"建议值，请根据实际调整"，需用户确认。量化指标须同时出现在**过程段 bullet 尾部**和**结果段汇总**中（结果段为最终汇总，bullet 中为分点展开）。
 
@@ -148,18 +152,18 @@ description: "基于 Switchyard 项目生成定制化简历项目经历。结合
 - 过程段 4-6 条 bullet（除非用户指定）
 - 每条 bullet 不超过 80 字
 - 结果段必须包含至少 3 个量化指标
-- 项目名称默认"智能知识检索与问答系统"（用户可改）
+- 项目名称默认"Switchyard · 智能知识检索与问答系统"（用户可改）
 
 ### Phase 5: 迭代与面试准备
 
 1. 展示初稿，询问反馈
 2. 根据反馈调整侧重、措辞、篇幅
-3. **主动提供面试追问预测**（3-5 条），例如：
-   - "BM25 和 Dense 检索的权重怎么调的？RRF 的 k 参数选多少？"
-   - "为什么选 Chroma 不选 Qdrant？什么场景下会切换？"
-   - "Rerank 失败时怎么回退？回退后准确率下降多少？"
-   - "你的 Ingestion Pipeline 如何保证幂等性？"
-   - "MCP 协议相比直接 REST API 有什么优势？"
+3. **主动提供面试追问预测**（3-5 条），按用户岗位侧重从下列主题中选取：
+   - 通用架构："BM25 和 Dense 检索的权重怎么调的？RRF 的 k 参数选多少？""为什么选 Chroma 不选 Qdrant？什么场景下会切换？""Rerank 失败时怎么回退？回退后准确率下降多少？""你的 Ingestion Pipeline 如何保证幂等性？""MCP 协议相比直接 REST API 有什么优势？"
+   - 进程隔离（本项目最有故事性的工程决策）："为什么主 venv 永不 import sirchmunk / paddleocr？隔离是怎么强制保证的（红线脚本 + 白名单）？""三个 sidecar 的拉起与回收顺序怎么定的？进程崩溃或端口被占时怎么保证不残留孤儿进程？"
+   - 模式路由："auto 模式的决策模型怎么选档？决策失败怎么办？为什么默认关闭、为什么决策模型不进主 venv？"
+   - 长文档检索："longdoc 模式的引用怎么精确到章节·行号？Markdown 为什么经派生 PDF 建树？怎么保证索引和文档库一致？"
+   - AI 工程化（对应亮点 11）："agent evals 怎么设计判据、怎么防判据漂移？为什么 3 取 2？baseline 门禁防的是什么？""先读后改、测试文件保护这类 hook 是为了防 AI 的什么行为？"
 4. 如需英文版，提供翻译
 
 ## 放大策略
@@ -172,7 +176,7 @@ description: "基于 Switchyard 项目生成定制化简历项目经历。结合
 | 技术深度 | 强调决策与判断力 | 编造未实现的功能 |
 | 规模 | 声称支撑 XX 文档/请求 | 不合理的数量级 |
 
-**底线**：不声称使用了项目中未实现的技术（如 CLIP、FAISS），不声称完成了标记为"未来扩展"的功能。
+**底线**：不声称使用了项目中未实现的技术（如 CLIP、FAISS）；不声称完成了标记为"未来扩展"的功能；不声称知识演化/改写复用带来了收益（KE 系列成对实验结论为无收益、默认关闭）；测试数、规格数、Skill 数等指标以 `project_highlights.md` 当前口径为准，不要沿用旧文档数字。
 
 ## 反模式检查
 
