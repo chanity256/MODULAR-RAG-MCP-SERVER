@@ -163,7 +163,7 @@ def test_extra_headers_from_config_are_sent(tmp_path, registered):
             "  api_key: zai-key\n"
             "  extra_headers:\n"
             "    x-opencode-session: rag-vision\n"
-            "    User-Agent: modular-rag/1.0\n",
+            "    User-Agent: switchyard/1.0\n",
         ),
         encoding="utf-8",
     )
@@ -171,7 +171,7 @@ def test_extra_headers_from_config_are_sent(tmp_path, registered):
     vllm = registered.create_vision_llm(load_settings(path), transport=transport)
     vllm.chat_with_image("describe", b"\x89PNG data")
     assert transport.last_headers["x-opencode-session"] == "rag-vision"
-    assert transport.last_headers["User-Agent"] == "modular-rag/1.0"
+    assert transport.last_headers["User-Agent"] == "switchyard/1.0"
     assert transport.last_headers["Authorization"] == "Bearer zai-key"
 
 
