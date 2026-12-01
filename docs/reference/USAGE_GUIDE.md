@@ -32,7 +32,7 @@
 MCP Client（Copilot / Claude）
     │ stdio JSON-RPC
     ▼
-Modular RAG MCP Server（主 venv，本仓库）
+Switchyard（主 venv，本仓库）
     ├─ query_knowledge_hub   → Dense + BM25 + RRF + Rerank（需先摄取，毫秒级）
     ├─ agentic_search        → HTTP 调 Sirchmunk sidecar（无需摄取，秒级~数十秒）
     ├─ list_collections / get_document_summary
@@ -56,7 +56,7 @@ Sirchmunk sidecar（独立 venv + 独立进程，127.0.0.1:8584 + Bearer）
 树形总览（格式对齐 [DEV_SPEC 5.2](../frozen/01_DEV_SPEC_frozen.md)）：
 
 ```
-Modular-RAG-MCP-Server/
+Switchyard/
 │
 ├── AGENTS.md                 # AI 编码代理项目纪律（模块地图 + 关键红线，改动前必读）
 ├── README.md                 # 项目入口：功能总览、快速开始、开发文档导航
@@ -161,12 +161,12 @@ PYTHONPATH=src python -m mcp_server.server
 ```json
 {
   "servers": {
-    "modular-rag": {
+    "switchyard": {
       "type": "stdio",
       "command": "python",
       "args": ["-m", "mcp_server.server"],
-      "cwd": "/absolute/path/to/Modular-RAG-MCP-Server",
-      "env": { "PYTHONPATH": "/absolute/path/to/Modular-RAG-MCP-Server/src" }
+      "cwd": "/absolute/path/to/Switchyard",
+      "env": { "PYTHONPATH": "/absolute/path/to/Switchyard/src" }
     }
   }
 }
