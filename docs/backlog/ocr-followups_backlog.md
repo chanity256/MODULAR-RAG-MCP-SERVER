@@ -2,6 +2,8 @@
 
 > 起源：[21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen](../frozen/21_PDF_SCAN_OCR_FALLBACK_SPEC_frozen.md)（OCR 系列，已收口冻结 2026-11-29，OCR0–OCR5 全部交付）。冻结时按 docs-governance 冻结清单把「不做 / 负结果 / 已知局限」从规格 §2.2 / §5.1 / §9 归位到本台账；推进任何一项按 [README 约定](README.md)另立提案。
 >
+> 移交记录：候选池 #3（`--manage-sidecar` 托管 OCR sidecar）于 2026-11-30 拆分移交 [22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md](../frozen/22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md)（MS 系列，同时覆盖 PageIndex，已冻结），该行只保留移交指针。
+>
 > 性质：第 1 类是已知局限记录（非候选，含 CER 终裁口径）；第 2 类是规格内明示「后续按需」的可行动候选池。
 
 ---
@@ -21,5 +23,5 @@
 |---|------|-----------|
 | 1 | **同时开启 OCR + ImageCaptioner 时扫描页整页图像重复消费** | 冻结规格 §9 R5：整页图像既被 OCR 提文字又被 Vision LLM 描述（额外 token 成本）；去重优化需改 `_extract_images` / Captioner 契约，冻结规格 Out of Scope |
 | 2 | **`ingest.py` 汇总表单列降级文件 + 自动补跑** | 冻结规格 §9 R10：fallback 降级文件现仅靠 warning 日志与历史表 `parser_version = PdfLoader+ocr_fallback` 标记暴露（查询方法见 USAGE_GUIDE 第 14 章）；汇总表单列与 sidecar 就绪后自动补跑未做 |
-| 3 | **`--manage-sidecar` 托管 OCR sidecar** | 冻结规格 §2.2：第一期手动 `scripts/ocr/start_sidecar.sh` 启动；托管编排列后续（对齐 `start_api.py --manage-sidecar` 的 Sirchmunk 先例） |
+| 3 | **`--manage-sidecar` 托管 OCR sidecar** | 冻结规格 §2.2：第一期手动 `scripts/ocr/start_sidecar.sh` 启动；托管编排列后续（对齐 `start_api.py --manage-sidecar` 的 Sirchmunk 先例）。**已移交** [22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md](../frozen/22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md)（MS 系列，2026-11-30 立项并同时覆盖 PageIndex，已冻结交付） |
 | 4 | **OCR 分批进度上报** | 同第 1 类 #4 的可行动面：为 `BaseLoader` 增加可选进度回调，单立提案 |

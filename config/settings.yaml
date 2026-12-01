@@ -3,9 +3,13 @@
 
 # LLM 配置
 llm:
-  provider: azure            # azure | openai | ollama | deepseek
-  model: gpt-4o
-  # provider-specific 字段（azure_endpoint / api_key / base_url 等）在阶段 B 补齐
+  provider: openai           # OpenAI 兼容端点（OpenCode Go）
+  model: deepseek-v4.1-flash
+  base_url: https://opencode.ai/inference/go/openai/v1
+  api_key: ${OPENCODE_API_KEY}   # 从环境变量解析，不落盘
+  extra_headers:             # OpenCode Go 要求固定会话头，并建议自有 User-Agent
+    x-opencode-session: modular-rag-chat
+    User-Agent: modular-rag-mcp-server/1.0
 
 # Embedding 配置
 embedding:
@@ -71,7 +75,7 @@ ingestion:
   #   embedding_version: auto  # auto = provider + model + 维度
   #   on_embedding_mismatch: stale   # stale = 告警并跳过 | rebuild = 提示需全量重建（不自动执行）
   # ocr:                       # 扫描件 PDF 逐页 OCR 兜底（OCR 系列，缺省 = 整节缺失走默认，行为与基线一致）
-  #   enabled: false           # true 需先启动 sidecar（scripts/ocr/start_sidecar.sh，独立 venv .venv-ocr）
+  #   enabled: false           # true 需先启动 sidecar（scripts/ocr/start_sidecar.sh，独立 venv .venv-ocr；或 start_api.py --manage-sidecar 托管）
   #   backend: paddleocr_http  # 唯一生产后端（fake 仅供测试注入）
   #   base_url: http://127.0.0.1:8586
   #   api_token: ${OCR_API_TOKEN}  # 从环境变量解析，不落盘；enabled=true 时必须可解析
@@ -95,7 +99,7 @@ retrieval:
 # Agentic 检索（Sirchmunk HTTP sidecar，可选；enabled=false 时零加载、
 # tools/list 不出现 agentic_search 工具）。详见 docs/frozen/03_SIRCHMUNK_INTEGRATION_SPEC_frozen.md。
 agentic_search:
-  enabled: true                  # true 需先启动 sidecar（scripts/sirchmunk/）
+  enabled: true                  # true 需先启动 sidecar（scripts/sirchmunk/）或用 start_api.py --manage-sidecar 托管
   backend: sirchmunk_http        # 唯一生产后端（fake 仅供测试注入）
   base_url: http://127.0.0.1:8584
   api_token: ${SIRCHMUNK_API_TOKEN}  # 从环境变量解析，不落盘
@@ -191,7 +195,7 @@ mode_router:
 # + 索引同步（scripts/pageindex_sync.py）；建树会把文档全文发给 sidecar 配置的
 # LLM（隐私见规格 §8）。
 tree_search:
-  enabled: false                 # true 需先启动 sidecar 并设置 PAGEINDEX_API_TOKEN
+  enabled: false                 # true 需先启动 sidecar 并设置 PAGEINDEX_API_TOKEN（或 start_api.py --manage-sidecar 托管）
   backend: pageindex_http        # 唯一生产后端（fake 仅供测试注入）
   base_url: http://127.0.0.1:8585
   api_token: ${PAGEINDEX_API_TOKEN}  # 从环境变量解析，不落盘；enabled=true 时必须可解析

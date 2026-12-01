@@ -4,6 +4,8 @@
 >
 > **状态：草案（机器起草 2026-11-30，待人工裁决）**。三问为初答；立项与否、分期取舍与系列前缀（建议 TU，已占用前缀见 [MOC 文档谱系](../MOC.md#文档谱系)）由用户裁决；推进按 [README 约定](README.md)（默认单文件晋升为规格）。
 >
+> 移交记录：T1「sidecar 托管对齐」于 2026-11-30 拆分移交 [22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md](../frozen/22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md)（MS 系列，已冻结），§3 该行只保留移交指针。
+>
 > 关联：[18_AGENTIC_COLLECTION_ISOLATION_SPEC_frozen](../frozen/18_AGENTIC_COLLECTION_ISOLATION_SPEC_frozen.md) §2.2 / §9（collection 定界**不是安全边界**的明示出处）、[14_AGENTIC_UPLOAD_ROOTS_SPEC_frozen](../frozen/14_AGENTIC_UPLOAD_ROOTS_SPEC_frozen.md)（PathGuard 契约）、[19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen](../frozen/19_PAGEINDEX_TREE_RETRIEVAL_SPEC_frozen.md)（sidecar 架构先例）、[pageindex-followups_backlog](pageindex-followups_backlog.md)（401→500 错误语义缺陷）、[MCP_PROTOCOL_LAYER_ANALYSIS](../analysis/MCP_PROTOCOL_LAYER_ANALYSIS.md)（协议层切换触发条件）。
 
 ---
@@ -54,7 +56,7 @@
 | 容器化 | Dockerfile + docker-compose（主服务 + sirchmunk/OCR/PageIndex sidecar + 数据卷） | 部署现状 §1.3 |
 | per-user 鉴权 | 用户表 + per-user API token（可撤销/过期），替换共享 token；前端登录页；保留 loopback fail-fast 语义 | §1.1 |
 | 会话归属 | `chat_sessions` / `chat_messages` 加 owner 字段 + 列表/读取/删除按用户过滤 | §1.2 |
-| sidecar 托管对齐 | OCR / PageIndex 纳入 `--manage-sidecar` 统一编排（先例 `scripts/sidecar_manager.py`） | §1.3 |
+| sidecar 托管对齐 | **已移交** [22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md](../frozen/22_MULTI_SIDECAR_MANAGEMENT_SPEC_frozen.md)（MS 系列，已冻结） | §1.3 |
 
 ### T2 — 公平性与可观测
 
