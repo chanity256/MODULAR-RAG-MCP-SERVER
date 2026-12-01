@@ -235,7 +235,7 @@ class BM25Indexer:
         )
         self._index = BM25Index(k1=k1, b=b)  # __post_init__ 校验 k1/b
         self._docs: dict[str, SparseDocStats] = {}
-        self._logger = get_logger("modular-rag.ingestion.bm25_indexer")
+        self._logger = get_logger("switchyard.ingestion.bm25_indexer")
 
     # ------------------------------------------------------------------
     # 只读视图

@@ -61,7 +61,7 @@ class MetadataEnricher(BaseTransform):
 
     def __init__(self, settings: Settings, llm: BaseLLM | None = None) -> None:
         self._use_llm = settings.ingestion.metadata_enricher.use_llm
-        self._logger = get_logger("modular-rag.ingestion.metadata_enricher")
+        self._logger = get_logger("switchyard.ingestion.metadata_enricher")
         self._llm: BaseLLM | None = llm
         self._llm_unavailable_reason: str | None = None
         if self._use_llm and llm is None:

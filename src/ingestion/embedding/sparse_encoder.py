@@ -68,7 +68,7 @@ class SparseEncoder:
     def __init__(self, settings: Settings, tokenizer: Tokenizer | None = None) -> None:
         self._settings = settings
         self._tokenize: Tokenizer = tokenizer or default_tokenize
-        self._logger = get_logger("modular-rag.ingestion.sparse_encoder")
+        self._logger = get_logger("switchyard.ingestion.sparse_encoder")
 
     @property
     def tokenizer(self) -> Tokenizer:

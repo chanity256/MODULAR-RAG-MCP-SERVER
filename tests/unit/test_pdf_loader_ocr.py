@@ -432,7 +432,7 @@ def test_fallback_keeps_original_text_and_stats(tmp_path: Path, caplog: pytest.L
     )
     backend = RecordingBackend(result=failed)
     loader = _loader(backend)
-    with caplog.at_level(logging.WARNING, logger="modular-rag.loader.pdf"):
+    with caplog.at_level(logging.WARNING, logger="switchyard.loader.pdf"):
         doc = loader.load(str(pdf))
     assert _text_parts(doc.text) == [""]  # 失败页保留原文本（占位符段已过滤）
     assert "ocr_applied" not in doc.metadata

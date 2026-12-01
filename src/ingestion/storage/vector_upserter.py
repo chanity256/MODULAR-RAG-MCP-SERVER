@@ -107,7 +107,7 @@ class VectorUpserter:
         self._settings = settings
         self._batch_size = batch_size
         self._store = store
-        self._logger = get_logger("modular-rag.ingestion.vector_upserter")
+        self._logger = get_logger("switchyard.ingestion.vector_upserter")
 
     # ------------------------------------------------------------------
     # 只读视图

@@ -40,7 +40,7 @@ from libs.ocr.ocr_factory import OcrFactory
 
 __all__ = ["PaddleOcrHttpBackend", "DEFAULT_MAX_UPLOAD_BYTES"]
 
-logger = get_logger("modular-rag.ocr.http")
+logger = get_logger("switchyard.ocr.http")
 
 # 子 PDF 体积保护上限（R7）：与 sidecar ``OCR_MAX_UPLOAD_MB`` 默认值一致。
 # 扫描件把所有图片挂在共享 /Resources 时，PdfWriter 可能把整本图片带进

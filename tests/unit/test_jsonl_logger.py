@@ -10,7 +10,7 @@ from observability.logger import JSONFormatter, get_trace_logger, write_trace
 
 def _fresh_trace_logger():
     """移除全局 traces logger 的 handlers，强制按新路径重建。"""
-    logger = logging.getLogger("modular-rag.traces")
+    logger = logging.getLogger("switchyard.traces")
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
         handler.close()
@@ -21,19 +21,19 @@ class TestJSONFormatter:
     def test_formats_record_as_single_line_json(self):
         formatter = JSONFormatter()
         record = logging.LogRecord(
-            "modular-rag", logging.INFO, __file__, 1, "hello %s", ("world",), None
+            "switchyard", logging.INFO, __file__, 1, "hello %s", ("world",), None
         )
         line = formatter.format(record)
         data = json.loads(line)
         assert data["message"] == "hello world"
         assert data["level"] == "INFO"
-        assert data["logger"] == "modular-rag"
+        assert data["logger"] == "switchyard"
         assert "\n" not in line.strip()
 
     def test_merges_extra_dict(self):
         formatter = JSONFormatter()
         record = logging.LogRecord(
-            "modular-rag", logging.INFO, __file__, 1, "m", (), None
+            "switchyard", logging.INFO, __file__, 1, "m", (), None
         )
         record.extra = {"trace_type": "query", "n": 3}
         data = json.loads(formatter.format(record))
@@ -70,7 +70,7 @@ class TestGetTraceLogger:
     def test_returns_configured_logger_idempotent(self, tmp_path):
         _fresh_trace_logger()
         logger = get_trace_logger(log_file=str(tmp_path / "a.jsonl"))
-        assert logger.name == "modular-rag.traces"
+        assert logger.name == "switchyard.traces"
         assert logger.handlers and isinstance(logger.handlers[0].formatter, JSONFormatter)
         assert get_trace_logger(log_file=str(tmp_path / "b.jsonl")) is logger
         for handler in list(logger.handlers):  # 清理，避免污染其他用例

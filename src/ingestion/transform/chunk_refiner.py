@@ -76,7 +76,7 @@ class ChunkRefiner(BaseTransform):
         refiner_cfg = settings.ingestion.chunk_refiner
         self._use_llm = refiner_cfg.use_llm
         self._prompt_path = prompt_path or refiner_cfg.prompt_path
-        self._logger = get_logger("modular-rag.ingestion.chunk_refiner")
+        self._logger = get_logger("switchyard.ingestion.chunk_refiner")
         self._prompt_template = self._load_prompt(self._prompt_path)
         self._llm: BaseLLM | None = llm
         self._llm_unavailable_reason: str | None = None

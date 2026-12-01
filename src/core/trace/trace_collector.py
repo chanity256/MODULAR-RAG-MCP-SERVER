@@ -31,7 +31,7 @@ class TraceCollector:
             writer: 持久化函数（默认 ``write_trace``）；测试可注入假写入器。
         """
         self._writer = writer or write_trace
-        self._logger = get_logger("modular-rag.trace-collector")
+        self._logger = get_logger("switchyard.trace-collector")
         self.traces: list[dict[str, Any]] = []
 
     def collect(self, trace: TraceContext) -> None:

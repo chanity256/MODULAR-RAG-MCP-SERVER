@@ -52,7 +52,7 @@ class SparseRetriever:
         vector_store: BaseVectorStore | None = None,
     ) -> None:
         self._settings = settings
-        self._logger = get_logger("modular-rag.query_engine.sparse_retriever")
+        self._logger = get_logger("switchyard.query_engine.sparse_retriever")
         # 注入优先（同 C8/C12/D2 纪律：不得用真值判断丢弃合法注入实例）。
         self._indexer = bm25_indexer if bm25_indexer is not None else self._default_indexer()
         self._store = (

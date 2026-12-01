@@ -224,7 +224,7 @@ class MarkdownLoader(BaseLoader):
     ) -> None:
         self._vault_root = Path(vault_root) if vault_root is not None else None
         self._images_root = Path(images_root) if images_root is not None else Path("data/images")
-        self._logger = get_logger("modular-rag.loader.markdown")
+        self._logger = get_logger("switchyard.loader.markdown")
 
     # ------------------------------------------------------------------
     # 对外接口
