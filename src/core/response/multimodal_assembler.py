@@ -45,7 +45,7 @@ class MultimodalAssembler:
         if not isinstance(max_images, int) or isinstance(max_images, bool) or max_images < 1:
             raise ValueError(f"max_images must be a positive integer, got {max_images!r}")
         self._max_images = max_images
-        self._logger = logger or get_logger("modular-rag.response.multimodal_assembler")
+        self._logger = logger or get_logger("switchyard.response.multimodal_assembler")
 
     def assemble(
         self, tool_result: dict[str, Any], retrieval_results: Sequence[RetrievalResult]

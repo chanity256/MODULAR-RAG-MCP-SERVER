@@ -1,4 +1,4 @@
-# Modular RAG MCP Server — 主配置文件
+# Switchyard — 主配置文件
 # 阶段 A：最小可解析配置骨架。后续阶段会逐步补齐各 provider 的真实字段与校验规则。
 
 # LLM 配置
@@ -8,8 +8,8 @@ llm:
   base_url: https://opencode.ai/inference/go/openai/v1
   api_key: ${OPENCODE_API_KEY}   # 从环境变量解析，不落盘
   extra_headers:             # OpenCode Go 要求固定会话头，并建议自有 User-Agent
-    x-opencode-session: modular-rag-chat
-    User-Agent: modular-rag-mcp-server/1.0
+    x-opencode-session: switchyard-chat
+    User-Agent: switchyard-mcp-server/1.0
 
 # Embedding 配置
 embedding:
@@ -23,7 +23,7 @@ embedding:
   model: qwen3-embedding-8b
   dimensions: 2048           # MRL 截断（原生 4096），与此前 embedding-3 维度一致
   extra_headers:             # Console 前置 Cloudflare 以 1010 拒绝 Python-urllib 默认 UA
-    User-Agent: modular-rag-mcp-server/1.0
+    User-Agent: switchyard-mcp-server/1.0
 
 # Vision LLM 配置（图片描述）
 vision_llm:
@@ -32,8 +32,8 @@ vision_llm:
   base_url: https://opencode.ai/inference/go/openai/v1
   api_key: ${OPENCODE_API_KEY}  # 从环境变量解析，不落盘
   extra_headers:             # OpenCode Go 要求固定会话头，并建议自有 User-Agent
-    x-opencode-session: modular-rag-vision
-    User-Agent: modular-rag-mcp-server/1.0
+    x-opencode-session: switchyard-vision
+    User-Agent: switchyard-mcp-server/1.0
 
 # 向量存储配置
 vector_store:

@@ -176,7 +176,7 @@ class ImageStorage:
         except Exception:
             self._conn.close()
             raise
-        self._logger = get_logger("modular-rag.ingestion.image_storage")
+        self._logger = get_logger("switchyard.ingestion.image_storage")
 
     # ------------------------------------------------------------------
     # 只读视图

@@ -1,4 +1,4 @@
-Modular RAG MCP Server - frontend
+Switchyard - frontend
 
 Portions of this directory (lib/api.ts, lib/theme.ts, components/ThemeScript.tsx,
 components/Sidebar.tsx, Tailwind/Next configuration) are derived from the `web/`

@@ -53,8 +53,8 @@ def test_ingestion_trace_persists_to_jsonl(tmp_path):
     from observability.logger import get_trace_logger, write_trace
 
     log_file = tmp_path / "traces.jsonl"
-    for handler in list(logging.getLogger("modular-rag.traces").handlers):
-        logging.getLogger("modular-rag.traces").removeHandler(handler)
+    for handler in list(logging.getLogger("switchyard.traces").handlers):
+        logging.getLogger("switchyard.traces").removeHandler(handler)
         handler.close()
 
     def writer(data):

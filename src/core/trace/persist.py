@@ -37,6 +37,6 @@ def persist_trace(trace: TraceContext, log_file: str | None = None, *, day: date
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(trace.to_dict(), ensure_ascii=False, default=str) + "\n")
     except Exception as exc:
-        get_logger("modular-rag.trace-persist").warning(
+        get_logger("switchyard.trace-persist").warning(
             "trace persistence failed: %s: %s", type(exc).__name__, exc
         )

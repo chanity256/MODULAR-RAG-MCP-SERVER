@@ -108,7 +108,7 @@ class PdfLoader(BaseLoader):
         self._engine = engine
         self._ocr_backend = ocr_backend
         self._ocr_config = ocr_config
-        self._logger = get_logger("modular-rag.loader.pdf")
+        self._logger = get_logger("switchyard.loader.pdf")
         self._last_engine: str | None = None
         self._last_ocr_stats: dict[str, Any] | None = None
 

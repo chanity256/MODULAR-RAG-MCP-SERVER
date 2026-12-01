@@ -60,7 +60,7 @@ class DenseRetriever:
         vector_store: BaseVectorStore | None = None,
     ) -> None:
         self._settings = settings
-        self._logger = get_logger("modular-rag.query_engine.dense_retriever")
+        self._logger = get_logger("switchyard.query_engine.dense_retriever")
         # 注入优先（同 C8/C12 纪律：不得用真值判断丢弃合法注入实例）。
         self._embedding = (
             embedding_client if embedding_client is not None else EmbeddingFactory.create(settings)

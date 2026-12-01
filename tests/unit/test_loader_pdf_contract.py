@@ -223,7 +223,7 @@ def test_metadata_images_follow_c1_contract(loader, images_pdf):
 def test_image_failure_degrades_to_text_only(loader, images_pdf, caplog):
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(PdfLoader, "_store_image", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
-        with caplog.at_level(logging.WARNING, logger="modular-rag.loader.pdf"):
+        with caplog.at_level(logging.WARNING, logger="switchyard.loader.pdf"):
             doc = loader.load(str(images_pdf))
     assert "First page about system architecture" in doc.text
     assert doc.image_refs == []
@@ -239,7 +239,7 @@ def test_unsupported_colorspace_skipped_but_text_kept(loader, images_pdf, caplog
             "_encode_image",
             lambda self, obj, data: (_ for _ in ()).throw(ValueError("unsupported")),
         )
-        with caplog.at_level(logging.WARNING, logger="modular-rag.loader.pdf"):
+        with caplog.at_level(logging.WARNING, logger="switchyard.loader.pdf"):
             doc = loader.load(str(images_pdf))
     assert "First page about system architecture" in doc.text
     assert "[IMAGE:" not in doc.text

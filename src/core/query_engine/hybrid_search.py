@@ -98,7 +98,7 @@ class HybridSearch:
                 主链路与基线逐字节一致。
         """
         self._settings = settings
-        self._logger = get_logger("modular-rag.query_engine.hybrid_search")
+        self._logger = get_logger("switchyard.query_engine.hybrid_search")
         # 注入优先（同 C14 pick() 纪律：不得用真值判断丢弃合法注入实例）。
         self._query_processor = query_processor if query_processor is not None else QueryProcessor(settings)
         self._dense_retriever = dense_retriever if dense_retriever is not None else DenseRetriever(settings)

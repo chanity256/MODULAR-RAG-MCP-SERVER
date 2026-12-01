@@ -45,7 +45,7 @@ class Reranker:
 
     def __init__(self, settings: Settings, *, backend: BaseReranker | None = None) -> None:
         self._settings = settings
-        self._logger = get_logger("modular-rag.query_engine.reranker")
+        self._logger = get_logger("switchyard.query_engine.reranker")
         self._backend_name = settings.rerank.backend
         # 注入优先；未注入经工厂创建（导入 libs.reranker 包即触发注册）。
         self._backend = backend if backend is not None else RerankerFactory.create(settings)

@@ -1,4 +1,4 @@
-"""Modular RAG MCP Server — 启动入口。
+"""Switchyard — 启动入口。
 
 阶段 A（骨架）：仅做最小可运行入口。
 - 尝试加载 ``config/settings.yaml``，失败时打印可读错误并退出。
@@ -34,7 +34,7 @@ def main() -> int:
     from core.settings import ConfigError, load_settings
 
     config_path = Path(__file__).resolve().parent / "config" / "settings.yaml"
-    logger.info("Modular RAG MCP Server starting (阶段 A)...")
+    logger.info("Switchyard starting (阶段 A)...")
     logger.info("Config path: %s (exists=%s)", config_path, config_path.exists())
 
     try:

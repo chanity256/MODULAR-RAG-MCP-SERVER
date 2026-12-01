@@ -54,7 +54,7 @@ class ImageCaptioner(BaseTransform):
         prompt: str | None = None,
     ) -> None:
         self._enabled = settings.ingestion.image_captioner.enabled
-        self._logger = get_logger("modular-rag.ingestion.image_captioner")
+        self._logger = get_logger("switchyard.ingestion.image_captioner")
         self._vision_llm: BaseVisionLLM | None = vision_llm
         self._llm_unavailable_reason: str | None = None
         self._prompt = prompt if prompt is not None else self._load_prompt(

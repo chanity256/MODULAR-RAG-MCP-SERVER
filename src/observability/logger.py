@@ -54,7 +54,7 @@ def _configure() -> None:
     _CONFIGURED = True
 
 
-def get_logger(name: str = "modular-rag") -> logging.Logger:
+def get_logger(name: str = "switchyard") -> logging.Logger:
     """返回一个输出到 stderr 的 logger。"""
     _configure()
     return logging.getLogger(name)
@@ -79,7 +79,7 @@ __all__ = [
     "write_trace",
 ]
 
-_TRACES_LOGGER_NAME = "modular-rag.traces"
+_TRACES_LOGGER_NAME = "switchyard.traces"
 
 
 class JSONFormatter(logging.Formatter):
@@ -258,7 +258,7 @@ def setup_app_logging(
     except OSError as exc:
         # 日志落盘属于旁路：目录不可写时只保留 stderr，不阻止进程启动。
         handler.close()
-        logging.getLogger("modular-rag.app-logging").warning(
+        logging.getLogger("switchyard.app-logging").warning(
             "app log file disabled: %s: %s", type(exc).__name__, exc
         )
         return None

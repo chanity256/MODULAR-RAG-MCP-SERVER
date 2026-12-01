@@ -1,8 +1,8 @@
 {
-  "name": "modular-rag-web",
+  "name": "switchyard-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Static-export Next.js frontend for the Modular RAG MCP Server (Chat + Dashboard)",
+  "description": "Static-export Next.js frontend for Switchyard (Chat + Dashboard)",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=20.9"

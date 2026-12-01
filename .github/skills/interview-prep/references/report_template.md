@@ -14,7 +14,7 @@
 ```markdown
 # 模拟面试报告
 
-**项目**：Modular RAG MCP Server
+**项目**：Switchyard
 **面试时间**：{datetime}
 **评分**：{score}/10
 

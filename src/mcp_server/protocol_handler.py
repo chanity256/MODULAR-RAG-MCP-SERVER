@@ -25,7 +25,7 @@ if __package__ in (None, ""):  # pragma: no cover - 直接运行兜底
 
 # 跟踪 MCP 最新稳定协议版本（DEV_SPEC 3.2.3）。
 PROTOCOL_VERSION = "2025-06-18"
-SERVER_NAME = "modular-rag-mcp-server"
+SERVER_NAME = "switchyard-mcp-server"
 SERVER_VERSION = "0.1.0"
 
 # JSON-RPC 2.0 错误码

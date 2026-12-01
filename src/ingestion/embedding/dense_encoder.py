@@ -35,7 +35,7 @@ class DenseEncoder:
 
     def __init__(self, settings: Settings, embedding: BaseEmbedding | None = None) -> None:
         self._settings = settings
-        self._logger = get_logger("modular-rag.ingestion.dense_encoder")
+        self._logger = get_logger("switchyard.ingestion.dense_encoder")
         self._embedding = embedding if embedding is not None else EmbeddingFactory.create(settings)
 
     @property

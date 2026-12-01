@@ -7,7 +7,7 @@
 ``.md`` 暂不在支持清单内：Markdown 结构化摄取归 MarkdownLoader（已排期
 INGESTION_ROBUSTNESS_SPEC M6 / IR7，落地前避免双登记冲突）。
 
-``markitdown`` 是可选依赖（``pip install 'modular-rag-mcp-server[ingest-formats]'``），
+``markitdown`` 是可选依赖（``pip install 'switchyard-mcp-server[ingest-formats]'``），
 只在 ``load`` 时惰性导入，模块 import 期不触发，未安装时其余功能零影响。
 """
 
@@ -39,7 +39,7 @@ _DOC_TYPES: dict[str, str] = {
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(_DOC_TYPES)
 
 INSTALL_HINT = (
-    "pip install 'modular-rag-mcp-server[ingest-formats]' "
+    "pip install 'switchyard-mcp-server[ingest-formats]' "
     "(or: pip install 'markitdown[docx,pptx,xlsx]')"
 )
 

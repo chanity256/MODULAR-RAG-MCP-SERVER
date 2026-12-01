@@ -66,7 +66,7 @@ def test_initialize_handshake(server):
     assert msg["id"] == 1
     assert msg["result"]["protocolVersion"] == "2025-06-18"
     assert msg["result"]["capabilities"] == {"tools": {"listChanged": False}}
-    assert msg["result"]["serverInfo"]["name"] == "modular-rag-mcp-server"
+    assert msg["result"]["serverInfo"]["name"] == "switchyard-mcp-server"
     assert "version" in msg["result"]["serverInfo"]
 
 

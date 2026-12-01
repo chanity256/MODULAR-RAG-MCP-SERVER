@@ -150,7 +150,7 @@ class DocumentManager:
         self._bm25 = bm25_indexer
         self._images = image_storage
         self._integrity = file_integrity
-        self._logger = get_logger("modular-rag.ingestion.document_manager")
+        self._logger = get_logger("switchyard.ingestion.document_manager")
 
     def _get_store(self) -> BaseVectorStore:
         if self._store is None:

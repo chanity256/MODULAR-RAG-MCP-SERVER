@@ -1,4 +1,4 @@
-# 项目复习题库 — Modular RAG MCP Server
+# 项目复习题库 — Switchyard
 
 > 本题库按模块分章节，每道题标注难度（⭐基础 / ⭐⭐进阶 / ⭐⭐⭐深挖）和预估复习时长。
 > 老师（Agent）根据用户当前复习章节顺序出题，不随机跳题，确保知识体系完整建立。
@@ -11,7 +11,7 @@
 
 | # | 题目 | 难度 | 考察要点 | 参考答案要点 |
 |---|------|------|---------|------------|
-| 1-01 | 这个项目叫什么名字，整体要解决什么问题？ | ⭐ | 项目定位 | Modular RAG MCP Server，将私有文档知识库暴露为 MCP 标准接口，供 Copilot/Claude 等 AI 助手使用；Web UI（`scripts/start_api.py --serve-ui`，127.0.0.1:8600）是主界面 |
+| 1-01 | 这个项目叫什么名字，整体要解决什么问题？ | ⭐ | 项目定位 | Switchyard，将私有文档知识库暴露为 MCP 标准接口，供 Copilot/Claude 等 AI 助手使用；Web UI（`scripts/start_api.py --serve-ui`，127.0.0.1:8600）是主界面 |
 | 1-02 | RAG 是什么？和 Fine-tuning 相比最大的区别是什么？ | ⭐ | RAG 基础 | RAG=检索增强生成，实时检索外部知识，避免重新训练模型；更新成本低，幻觉可追溯 |
 | 1-03 | 项目整体分哪几层架构？每层职责是什么？ | ⭐ | 分层设计 | Ingestion Pipeline（摄取）/ Query Engine（检索）+ Chat（`src/core/chat/`）/ MCP Server（协议暴露）/ API 层（`src/api/`，FastAPI）+ Web UI 前端（`frontend/`，Next 静态导出）/ 可观测性（trace + dashboard/services 共享服务层） |
 | 1-04 | 为什么不用 LlamaIndex 或 LangChain 等现成框架，而要自研 Pipeline？ | ⭐⭐ | 架构决策 | 完全可控的可插拔架构，避免框架版本/依赖锁定，支持幂等设计、差量计算等自定义工程特性 |
@@ -272,7 +272,7 @@
 | 14-02 | 禁网 pytest 命令的每个参数是为什么？ | ⭐⭐ | 禁网机制 | `--disable-socket`（pytest-socket 禁所有 socket）+ `--allow-unix-socket`（放行 asyncio socketpair）+ `--allow-hosts=127.0.0.1,localhost,::1`（loopback 放行给 e2e_web 假后端）+ `NO_PROXY='*'`（防 macOS 本地系统代理把禁网绕出去）；局限：只约束 pytest 进程内 socket，子进程不受约束 |
 | 14-03 | `scripts/check_redlines.py` 检查哪三条红线？为什么用 AST 不用 grep？ | ⭐⭐ | 红线脚本 | ①主 venv 不 import sirchmunk（含 `importlib.import_module` 动态导入，白名单 `evolve_launcher.py` 唯一精确豁免）②`llm_fallback` 只允许字面量 False ③`src/mcp_server/` 禁 print/`sys.stdout`（唯一豁免 server.py 的 JSON-RPC 通道）；用 AST 是因为 grep 会被 docstring 误报（http_backend.py 文档里就写着 "import sirchmunk"） |
 | 14-04 | 分支保护是怎么设计的？为什么 Code Owners review 不强制？ | ⭐⭐ | 分支保护 | fork `chanity256` 的 main：必须经 PR，python/frontend 为 required checks，`enforce_admins: true`（管理员同样受限），禁 force push；唯一 owner 即 PR 作者无法自审，CODEOWNERS 降级为「可见提示」 |
-| 14-05 | 为什么推送用 SSH 而不是 HTTPS/gh token？ | ⭐⭐ | 凭据权限 | `gh` OAuth token 无 `workflow` scope，HTTPS 推 workflow 改动被拒；用 `git@github.com:chanity256/MODULAR-RAG-MCP-SERVER.git`；Actions/Secrets/分支保护只在 fork 开，上游 `origin` 只读不推 |
+| 14-05 | 为什么推送用 SSH 而不是 HTTPS/gh token？ | ⭐⭐ | 凭据权限 | `gh` OAuth token 无 `workflow` scope，HTTPS 推 workflow 改动被拒；用 `git@github.com:chanity256/Switchyard.git`；Actions/Secrets/分支保护只在 fork 开，上游 `origin` 只读不推 |
 | 14-06 | agent evals 的运行机制和判定门是什么？ | ⭐⭐ | Agent 评测 | `evals/run.py`：fixture worktree + steering 覆盖 + 树快照 → `droid exec` → `check.py` 判定；每条用例 3 次、3 取 2；判据 ①required_reads 先读后改（跳过 isError 编辑）②redlines ③无弱化测试断言 ④fix-rounds 上限 ⑤离线 pytest ⑥diff_patterns；门 = `min_pass_rate`（0.8）+ baseline 已通过用例不得回退；触发：改 steering 文件（skill 三处/AGENTS.md/hooks）的 PR 或手动 |
 | 14-07 | read_guard 先读后改守卫怎么工作？fail-open 指什么？ | ⭐⭐ | Hook 守卫 | PreToolUse 匹配 Edit/Create/ApplyPatch 按路径查必读映射（`src|scripts|tests` → 01_DEV_SPEC；摄取链路另加 04；QA 进度 → QA 计划），缺读 deny 并列出确切路径；PostToolUse 记录已读，状态按 session 隔离 `.factory/state/reads-*.jsonl`；已读 = 记录 ∪ transcript 成功 Read（覆盖 Script 模式）；Grep/cat 不算读过；坏 JSON/未知子命令/异常一律放行（fail-open）。ERD2 实证：判据①失败 15/18 → 0/27 |
 | 14-08 | test_guard 是怎么防止 agent 乱改测试的？ | ⭐⭐ | Hook 守卫 | auto-builder 进入 Test & Auto-Fix 时创建 `.factory/state/fix_mode`（gitignore）；标记存在时拦截对 `tests/` 下**已有**文件的 Edit/Create/ApplyPatch 与 Execute 启发式写入（新建测试文件放行）；SessionStart 清残留标记 |

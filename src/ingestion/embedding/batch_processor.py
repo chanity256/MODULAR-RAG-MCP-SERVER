@@ -45,7 +45,7 @@ class BatchProcessor:
         if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
             raise ValueError(f"batch_size must be a positive integer, got {batch_size!r}")
         self._batch_size = batch_size
-        self._logger = get_logger("modular-rag.ingestion.batch_processor")
+        self._logger = get_logger("switchyard.ingestion.batch_processor")
 
     @property
     def batch_size(self) -> int:

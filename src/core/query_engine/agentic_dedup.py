@@ -41,7 +41,7 @@ __all__ = [
 # 区域），0.8 允许少量空白/换行差异；低于该值视为覆盖不同区域的补位。
 TEXT_OVERLAP_DUPLICATE_THRESHOLD = 0.8
 
-_logger = get_logger("modular-rag.query_engine.agentic_dedup")
+_logger = get_logger("switchyard.query_engine.agentic_dedup")
 
 
 def text_overlap_ratio(shorter: str, longer: str) -> float:

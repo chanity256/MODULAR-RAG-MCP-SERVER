@@ -1,4 +1,4 @@
-# AGENTS.md — Modular RAG MCP Server
+# AGENTS.md — Switchyard
 
 ## 开发文档参考（开始编码任务前必读）
 
@@ -90,7 +90,7 @@ PYTHONPATH=src python -m mcp_server.server
 - **Sirchmunk sidecar 进程隔离红线**：主 venv 永不 `import sirchmunk`，只经 `src/libs/agentic_search/http_backend.py` HTTP 调用独立进程（默认 `enabled: false`）。设计原因与源码实证见 SIRCHMUNK_INTEGRATION_SPEC 第 4 章。
 - **双登记约束**：pipeline 支持的扩展名在 `src/ingestion/pipeline.py` 与 `scripts/ingest.py` 两处登记，由 drift guard 单测锁死，新增格式必须同步。
 - **stdout 纪律**：MCP server 的 stdout 只输出合法 JSON-RPC，日志一律走 stderr；e2e 有逐行断言。
-- **提交流程（D1）**：`fork`（chanity256）的 `main` 受分支保护：必须经 PR，`python` / `frontend` 两个 CI job 必须通过，管理员同样受限；新工作从 `fork/main` 开 `feat/<series>-<task>` 分支，推送用 SSH（`git@github.com:chanity256/MODULAR-RAG-MCP-SERVER.git`，`gh` token 无 `workflow` scope，HTTPS 推不了 workflow 改动），以 merge commit 合入；`origin`（上游）只读不推。CODEOWNERS 只起提示作用（唯一 owner 无法自审，见 SD 规格 §3.1）。
+- **提交流程（D1）**：`fork`（chanity256）的 `main` 受分支保护：必须经 PR，`python` / `frontend` 两个 CI job 必须通过，管理员同样受限；新工作从 `fork/main` 开 `feat/<series>-<task>` 分支，推送用 SSH（`git@github.com:chanity256/Switchyard.git`，`gh` token 无 `workflow` scope，HTTPS 推不了 workflow 改动），以 merge commit 合入；`origin`（上游）只读不推。CODEOWNERS 只起提示作用（唯一 owner 无法自审，见 SD 规格 §3.1）。
 - **skill 单一来源**：共享 skill（auto-builder / docs-governance / qa-tester / resume-writer / skill-creator / project-learner / project-review）只改 `.factory/skills/`，再运行 `python scripts/sync_skills.py` 生成 `.claude/skills/` 与 `.github/skills/` 镜像，手改镜像会被 `test_skill_mirrors.py` 拦下；QA 计划与进度、两个学习 skill 的进度状态（`project-learner/references/LEARNING_PROGRESS.md`、`project-review/review_progress.md`）只在 `.factory/skills/` 保留一份；`review-guidelines` 只在 `.factory/`（`.github/skills/` 独有的 interview-prep / package / setup 不在同步范围）。复杂任务的 plan 放 `.agents/plans/`（格式见其 README）。
 
 - **先读后改守卫**：Droid 会话由项目级 hook `.factory/hooks/read_guard.py` 强制上文「开发文档参考」的读规格纪律：改 `src/` / `scripts/` / `tests/` / `.agents/plans/` 前须已用 Read 工具读过 01_DEV_SPEC（或 auto-builder 的 `references/`），改摄取链路另需 04_INGESTION_ROBUSTNESS_SPEC，改 `QA_TEST_PROGRESS.md` 前须读 `QA_TEST_PLAN.md`；缺读时编辑被拒并列出要读的路径，Grep / cat 不算读过。映射与依据见 `docs/frozen/12_EVALS_READ_DISCIPLINE_SPEC_frozen.md` §3.2。

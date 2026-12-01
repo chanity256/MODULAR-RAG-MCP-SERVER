@@ -51,7 +51,7 @@ export default function Sidebar() {
       <div className="flex h-14 items-center justify-between px-4">
         {!collapsed && (
           <span className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Modular RAG
+            Switchyard
           </span>
         )}
         <button

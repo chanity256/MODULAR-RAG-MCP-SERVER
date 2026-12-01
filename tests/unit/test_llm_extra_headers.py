@@ -55,8 +55,8 @@ def test_extra_headers_merged_into_request():
         captured["headers"] = headers
         return _ok_response()
 
-    _llm({"x-opencode-session": "modular-rag-chat"}, transport).chat(MSGS)
-    assert captured["headers"]["x-opencode-session"] == "modular-rag-chat"
+    _llm({"x-opencode-session": "switchyard-chat"}, transport).chat(MSGS)
+    assert captured["headers"]["x-opencode-session"] == "switchyard-chat"
     assert captured["headers"]["Authorization"] == "Bearer sk-test"
 
 

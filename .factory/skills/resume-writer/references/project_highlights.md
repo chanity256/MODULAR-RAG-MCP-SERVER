@@ -1,4 +1,4 @@
-# 项目技术亮点清单（Modular RAG MCP Server）
+# 项目技术亮点清单（Switchyard）
 
 > 从 DEV_SPEC 与源码提炼，供简历编写时按需选取。每个亮点附带"简历话术方向"和"可量化角度"。
 

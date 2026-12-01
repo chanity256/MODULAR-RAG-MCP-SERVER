@@ -211,7 +211,7 @@ class IngestionPipeline:
         self._settings = settings
         self._sleep = sleep if sleep is not None else time.sleep
         self._random = random_fn if random_fn is not None else random.random
-        self._logger = get_logger("modular-rag.ingestion.pipeline")
+        self._logger = get_logger("switchyard.ingestion.pipeline")
         self._injected = {
             "integrity_checker": integrity_checker,
             "loader": loader,
@@ -853,7 +853,7 @@ class IngestionPipeline:
             try:
                 on_progress(stage, current, total)
             except Exception as exc:  # 进度回调失败不阻断摄取主链路
-                get_logger("modular-rag.ingestion.pipeline").warning(
+                get_logger("switchyard.ingestion.pipeline").warning(
                     "on_progress callback failed at %s(%s/%s): %s: %s",
                     stage, current, total, type(exc).__name__, exc,
                 )

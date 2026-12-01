@@ -42,15 +42,15 @@ def test_writes_component_file_for_today(tmp_path):
     clock = _Clock(date(2026, 10, 17))
     path = setup_app_logging(_settings(tmp_path), "api", today=clock)
     assert path == tmp_path / "app" / "api-2026-10-17.log"
-    logging.getLogger("modular-rag.test").warning("disk almost full")
+    logging.getLogger("switchyard.test").warning("disk almost full")
     line = path.read_text(encoding="utf-8").strip()
-    assert line.endswith("| WARNING | modular-rag.test | disk almost full")
+    assert line.endswith("| WARNING | switchyard.test | disk almost full")
 
 
 def test_log_level_from_settings_is_applied(tmp_path):
     path = setup_app_logging(_settings(tmp_path, log_level="WARNING"), "query", today=_Clock(date(2026, 10, 17)))
-    logging.getLogger("modular-rag.test").info("hidden")
-    logging.getLogger("modular-rag.test").error("shown")
+    logging.getLogger("switchyard.test").info("hidden")
+    logging.getLogger("switchyard.test").error("shown")
     text = path.read_text(encoding="utf-8")
     assert "shown" in text and "hidden" not in text
     assert logging.getLogger().level == logging.WARNING
@@ -85,11 +85,11 @@ def test_day_rollover_switches_file_and_cleans_up(tmp_path):
     setup_app_logging(_settings(tmp_path, retention_days=3), "api", today=clock)
     assert not (traces / "traces-2026-10-10.jsonl").exists()  # 启动即清理
     assert not (app / "ingest-2026-10-10.log").exists()  # 覆盖其他组件
-    logging.getLogger("modular-rag.test").warning("day one")
+    logging.getLogger("switchyard.test").warning("day one")
     assert "day one" in (app / "api-2026-10-16.log").read_text(encoding="utf-8")
 
     clock.day = date(2026, 10, 20)
-    logging.getLogger("modular-rag.test").warning("day five")
+    logging.getLogger("switchyard.test").warning("day five")
     assert "day five" in (app / "api-2026-10-20.log").read_text(encoding="utf-8")
     assert not (traces / "traces-2026-10-16.jsonl").exists()  # 跨天触发清理
     assert not (app / "api-2026-10-16.log").exists()

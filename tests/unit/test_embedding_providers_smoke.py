@@ -146,14 +146,14 @@ def test_openai_extra_headers_from_config_are_sent(tmp_path, registered):
     path.write_text(
         _VALID_YAML.replace(
             "  api_key: sk-test\n",
-            "  api_key: sk-test\n  extra_headers:\n    User-Agent: modular-rag/1.0\n",
+            "  api_key: sk-test\n  extra_headers:\n    User-Agent: switchyard/1.0\n",
         ),
         encoding="utf-8",
     )
     transport = _FakeTransport(_ok_response([[0.1]]))
     emb = registered.create(load_settings(path), transport=transport)
     emb.embed(["hi"])
-    assert transport.last_headers["User-Agent"] == "modular-rag/1.0"
+    assert transport.last_headers["User-Agent"] == "switchyard/1.0"
     assert transport.last_headers["Authorization"] == "Bearer sk-test"
     assert "extra_headers" not in transport.last_body
 
