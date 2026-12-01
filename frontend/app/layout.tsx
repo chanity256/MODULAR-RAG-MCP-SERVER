@@ -5,8 +5,8 @@ import ThemeScript from "@/components/ThemeScript";
 import { ThemeProvider } from "@/context/ThemeContext";
 
 export const metadata: Metadata = {
-  title: "Modular RAG",
-  description: "Chat and dashboard for the Modular RAG MCP Server",
+  title: "Switchyard",
+  description: "Chat and dashboard for Switchyard（调车场）",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
