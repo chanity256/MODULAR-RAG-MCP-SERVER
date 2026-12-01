@@ -2,6 +2,11 @@
 
 # 项目改名 Switchyard 规格 (SWITCHYARD_RENAME)
 
+> **📌 冻结记录**
+>
+> - 冻结时间：2026-12-01
+> - 完成概要：RN1–RN7 共 7 项任务全部交付收口（任务表 7/7）——后端元数据与入口品牌（包名 / CLI 入口 `switchyard-mcp-server`）、前端品牌（`switchyard-web` + 标签页 / 侧边栏）、使用与参考文档、MCP `serverInfo.name`、配置 header、logger 名称体系（28 文件全改 `switchyard*`）、GitHub fork rename `chanity256/Switchyard` + SSH remote + skills/steering 同步（PR #55，steering 改动仅触发 1 次 agent-evals，5 用例全过无回退）；每任务禁网全量 pytest exit 0、红线 0 违规、守卫全绿；frozen 历史 URL / 实验存档 / 测试语料按 §2.2 白名单保留旧名。无遗留台账。
+
 > 版本：0.2 — 规格评审修订（2026-12-01）：修正 RN8 误改上游只读 `origin` 问题、合并原 RN7/RN8 为单一 RN7（同 PR 仅触发 1 次付费 evals）、更正 RN6 trace/Web UI 消费判断、补全遗漏文件与白名单及 §1.3 目标值表、校准全库统计口径
 >
 > 起源与决策依据：跳过提案——用户在会话中直接拍板（2026-12-01），决策依据见第 1、2 章
