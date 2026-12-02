@@ -216,6 +216,7 @@
 **技术要点**：
 - 将上游 Sirchmunk Agentic 检索接入 MCP 独立 Tool、Chat/Playground、Hybrid 第三路三类入口，提供 FAST / DEEP 两档。
 - 主进程仅通过 HTTP 调用独立 Sidecar，不直接导入 Sirchmunk；上传目录纳入允许根目录，并保留 PathGuard fail-closed 契约。
+- KE 系列成对实验表明知识演化未带来改写复用收益，演化与复用默认保持关闭；该负结果只用于描述实验裁决，不包装为性能收益。
 - Collection 定界从摄取历史 v2 success 记录推导 paths，经项目根解析、realpath 去重和逐条 PathGuard 校验；空集合返回零证据，避免越权扩大检索范围。
 - Auto Router 在查询改写后调用进程外 Clef 决策模型，在 Hybrid、Agentic Fast、Agentic Deep 中定档；候选集受 `allow_deep` 约束。
 - 非法输出、低置信、超时和模型不可达均回退到配置模式，Trace 记录决策结果与原因；主进程不加载路由模型。
@@ -223,6 +224,7 @@
 **简历话术方向**：
 - “构建 Agentic 检索三入口与 Collection 级路径定界，将摄取历史转化为可校验的访问白名单，并对空集合和坏记录执行 fail-closed。”
 - “实现进程外 Auto Mode Router，把模式选择拆成可观测、可降级阶段，在模型异常时保持检索链路可用。”
+- “通过成对实验评估知识演化与改写复用，在未发现收益时保持默认关闭，用数据约束功能扩张。”
 
 **可量化角度**：3 类入口、2 种 Agentic 深度、路由命中率与回退率、路由决策延迟、越权拦截数、scoped-empty 次数、第三路触发率。
 
