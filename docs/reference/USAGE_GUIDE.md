@@ -787,7 +787,7 @@ RAG_PAGEINDEX_INTEGRATION=1 pytest tests/e2e/test_pageindex_integration.py -v -s
 
 ## 13. 本地 Cross-Encoder 精排
 
-`config/settings.yaml` 的 `rerank` 节已配置 `backend: cross_encoder` + `model: cross-encoder/ms-marco-MiniLM-L-6-v2`（设计契约见 DEV_SPEC D6 / B7.8，交付规格见 [20_CROSS_ENCODER_RERANKER_SPEC_frozen](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md)）。精排在 RRF 融合之后执行，只对 `top_m`（默认 30）条候选打分重排。
+`config/settings.yaml` 的 `rerank` 节默认配置为 `backend: cross_encoder` + `model: BAAI/bge-reranker-v2-m3` + `top_m: 10` + 顶层键 `max_length: 1024`（自由键收进 `rerank.extra`，注意**不嵌套** `extra:` 子字典；RMU 系列 D1 终裁 2026-12-03；设计契约见 DEV_SPEC D6 / B7.8，交付规格见 [20_CROSS_ENCODER_RERANKER_SPEC_frozen](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md) 与 [24_RERANKER_MULTILINGUAL_UPGRADE_SPEC_frozen](../frozen/24_RERANKER_MULTILINGUAL_UPGRADE_SPEC_frozen.md)）。精排在 RRF 融合之后执行，只对 `top_m` 条候选打分重排。
 
 **安装（可选依赖组）**：`sentence-transformers` 连带 torch（CPU 版约 2 GB 磁盘），不进主依赖、不进 CI：
 
@@ -797,22 +797,43 @@ pip install -e ".[rerank]"
 #   pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
-**首次使用**：首次触发精排的查询会自动从 Hugging Face 下载模型（约 90 MB），之后完全离线（缓存于 HF 标准缓存目录，与项目 `data/` 无关）。国内网络可设镜像：
+**首次使用**：首次触发精排的查询会自动从 Hugging Face 下载模型（`bge-reranker-v2-m3` 权重约 2.3 GB，缓存于 HF 标准缓存目录，与项目 `data/` 无关），冷启动加载约 5–6 s。下载发生在用户的第一次查询里（Chat / MCP 客户端可能长时间无响应），建议先预下载：
+
+```bash
+python -c "from sentence_transformers import CrossEncoder; CrossEncoder('BAAI/bge-reranker-v2-m3')"
+```
+
+注意 `start_api.py` 进程与 MCP server 是两个独立进程，各自加载一份模型（常驻内存各约 +0.6–1.1 GB）。国内网络可设镜像：
 
 ```bash
 export HF_ENDPOINT=https://hf-mirror.com   # 首次下载前设置即可
 ```
+
+**性能参考（RMU0 本机 arm64 实测，30 条 ~870 字中文候选）**：
+
+| 设备 | `max_length` | `top_m=30` 热精排 | `top_m=10` 热精排 |
+|---|---|---|---|
+| Apple MPS | 512 | ~5.0 s | ~1.4 s |
+| Apple MPS | 1024 | ~6.3 s | ~1.7 s |
+| CPU | 512 | ~9.3 s | ~3.1 s |
+
+RSS 增量约 0.6–0.7 GB；延迟随 `top_m` 近似线性、随 `max_length` 略超线性增长。
 
 **可选调优**（`rerank.extra` 自由 dict，不配则用默认）：
 
 ```yaml
 rerank:
   extra:
-    device: cpu        # 透传 CrossEncoder(device=...)；默认 None 交上游自动选择（macOS 可试 mps）
+    device: mps        # 透传 CrossEncoder(device=...)；默认 None 交上游自动选择（macOS 建议 mps，比 CPU 快约 1.9×）
     batch_size: 32     # 透传 predict(batch_size=...)，正整数
+    max_length: 1024   # 透传 CrossEncoder(max_length=...)，正整数；截断上限，越大越慢；非法值回退模型默认并记 warning
 ```
 
-**语言适用范围**：默认模型 `ms-marco-MiniLM-L-6-v2` 基于英文 MS MARCO 训练、英文词表，仅保证英文相关性排序；纯中文语料大多汉字切分为 `[UNK]`，区分度有限甚至可能弱于融合原序。中文/多语语料库建议换模型（改 `rerank.model` 即可，无须改代码），如 `BAAI/bge-reranker-v2-m3`。
+`max_length` 与 `chunk_size` 的关系：本仓中文语料实测约 1.66 字/token（v2-m3），`chunk_size=1000` 时单 chunk 约合 480–750 token，`1024` 全覆盖；若上调 `chunk_size`（如 2000 → 约 1200 token）需同步上调 `max_length`，否则尾部被静默截断。
+
+**语言适用范围**：默认模型 `BAAI/bge-reranker-v2-m3` 为 XLM-R 系多语模型，中文与跨语言（英文问中文）检索实测均有效（中文 MRR 0.962，vs 不精排 0.763；原默认 `ms-marco-MiniLM-L-6-v2` 中文 UNK 率 45.6%、实测弱于不精排，已非默认）。纯英文语料可改回 `cross-encoder/ms-marco-MiniLM-L-6-v2`（更快，改 `rerank.model` 一行即可）；低配机器或对延迟敏感可 `rerank.backend: none`（退回 RRF 融合原序）。
+
+**分数口径**：换模型后精排分数量级会变化（Web UI 来源面板与 trace 中展示的 `score` 不再是原模型的 logit 尺度）；分数仅用于排序，不可跨模型比较。
 
 **关闭方式**：`rerank.backend: none`，或不安装 `[rerank]` 可选组（未安装时构造合法、首次精排走 D6 回退通道①返回融合排名原序，行为与未启用一致）。
 

@@ -10,11 +10,15 @@
   import 依赖并加载模型；加载成功后缓存，进程内只加载一次。
 - **``loader`` 注入点**：默认实现经惰性 import 构建真模型；单测注入 fake loader
   零网络零 torch 锁定语义。
-- **失败语义**：``model_name`` 缺失 / 依赖未安装 / 模型下载加载失败，统一包装为带
-  修复指引的可读 ``RuntimeError``（经 ``_ensure_scorer()`` 冒出后走 D6 通道①，
-  ``pip install -e ".[rerank]"`` / ``HF_ENDPOINT`` 提示完整保留在
+- **失败语义**：``model_name`` 缺失 / ``max_length`` 非法 / 依赖未安装 / 模型下载加载失败，
+  统一抛出带修复指引的可读 ``RuntimeError``（经 ``_ensure_scorer()`` 冒出后走 D6 通道①，
+  ``pip install -e ".[rerank]"`` / ``HF_ENDPOINT`` 等提示完整保留在
   ``last_error`` 与 trace ``details["error"]``）；适配层自己不吞异常、不做重试，
   模型就绪后的推理期异常原样传播（由 backend ``try/except`` 走 B7.8 内部回退）。
+- **输入长度治理（RMU1）**：可选 ``max_length`` 仅作用于默认 loader（透传给
+  ``CrossEncoder(max_length=...)``，``None`` 时不传以沿用模型默认窗口并保持
+  既有鸭子类型 fake 兼容）；注入的 ``loader`` 保持 ``(model_name) -> ScorerLike``
+  签名，不接收 ``max_length``（由注入方自行负责窗口配置）。
 - ``sentence-transformers`` 不进主依赖：未安装时本模块导入与构造均合法，
   仅 ``ensure_loaded()`` 抛带 ``pip install -e ".[rerank]"`` 提示的错误。
 """
@@ -45,18 +49,24 @@ class CrossEncoderScorer:
         loader: Callable[[str], ScorerLike] | None = None,
         device: str | None = None,
         batch_size: int = 32,
+        max_length: int | None = None,
     ) -> None:
         """Args:
             model_name: HF 模型名（来自 ``rerank.model``）；缺失不在此报错，
                 延迟到 ``ensure_loaded()``（构造零 IO、零校验）。
             loader: 模型构建注入点；缺省用真 ``sentence_transformers.CrossEncoder``。
+                注入的 ``loader`` 签名固定为 ``(model_name) -> ScorerLike``，
+                不接收 ``max_length``（由注入方自行负责窗口配置）。
             device: 透传 ``CrossEncoder(device=...)``（None 交由上游自动选择）。
             batch_size: 透传 ``predict(batch_size=...)``。
+            max_length: 可选最大序列长度（正整数）；``None`` 时不传给上游，
+                沿用模型默认窗口；非法值延迟到 ``ensure_loaded()`` 报错。
         """
         self._model_name = model_name
         self._loader = loader
         self._device = device
         self._batch_size = batch_size
+        self._max_length = max_length
         self._model: ScorerLike | None = None  # 惰性缓存：None = 未加载
 
     def ensure_loaded(self) -> ScorerLike:
@@ -74,7 +84,18 @@ class CrossEncoderScorer:
             raise RuntimeError(
                 "CrossEncoderScorer requires a model name. "
                 "Set 'rerank.model' in config/settings.yaml "
-                "(e.g. cross-encoder/ms-marco-MiniLM-L-6-v2)."
+                "(e.g. BAAI/bge-reranker-v2-m3)."
+            )
+
+        # RMU1：位于 loader try 之外，非法 max_length 不得被包装为下载失败 / HF_ENDPOINT 提示。
+        if self._max_length is not None and (
+            isinstance(self._max_length, bool)
+            or not isinstance(self._max_length, int)
+            or self._max_length <= 0
+        ):
+            raise RuntimeError(
+                f"CrossEncoderScorer 'max_length' must be a positive integer, got {self._max_length!r}. "
+                "Check 'rerank.extra.max_length' in config/settings.yaml."
             )
 
         if self._loader is not None:
@@ -103,10 +124,13 @@ class CrossEncoderScorer:
         return self._model
 
     def _default_loader(self, model_name: str) -> ScorerLike:
-        """默认模型构建：惰性 import + ``CrossEncoder(model_name, device=device)``。"""
+        """默认模型构建：惰性 import + ``CrossEncoder(model_name, device=device[, max_length=...])``。"""
         from sentence_transformers import CrossEncoder
 
-        return CrossEncoder(model_name, device=self._device)
+        kwargs: dict[str, Any] = {"device": self._device}
+        if self._max_length is not None:
+            kwargs["max_length"] = self._max_length
+        return CrossEncoder(model_name, **kwargs)
 
     def __call__(self, query: str, texts: Sequence[str]) -> list[float]:
         """B7.8 Scorer 协议：``(query, texts) -> scores``（越高越相关）。

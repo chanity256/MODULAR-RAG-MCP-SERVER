@@ -18,9 +18,12 @@ Cross-Encoder 同时接收 query 和 candidate text，输出一个相关性分�
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Callable, Sequence
 
 from core.settings import RerankConfig
+
+logger = logging.getLogger(__name__)
 from libs.reranker.base_reranker import BaseReranker, RerankCandidate
 from libs.reranker.cross_encoder_scorer import CrossEncoderScorer
 
@@ -133,6 +136,8 @@ def _make_default_scorer_factory(rerank_config: RerankConfig) -> ScorerFactory:
     只返回闭包、零 IO；调用（首次 ``_ensure_scorer()``）时才构建适配层并
     ``ensure_loaded()``，加载失败抛带修复指引的 ``RuntimeError``（走 D6 通道①）。
     ``rerank.model`` 缺失由适配层 ``ensure_loaded()`` 校验报错。
+    RMU1：支持 ``rerank.extra.max_length`` 正整数条件透传；非法非 None 值
+    记 warning 日志并回退为 ``None``（沿用模型默认窗口）。
     """
     extra = rerank_config.extra or {}
     device: str | None = extra.get("device")
@@ -140,8 +145,29 @@ def _make_default_scorer_factory(rerank_config: RerankConfig) -> ScorerFactory:
     if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size <= 0:
         batch_size = 32
 
+    raw_max_length = extra.get("max_length")
+    max_length: int | None
+    if raw_max_length is None:
+        max_length = None
+    elif (
+        isinstance(raw_max_length, int)
+        and not isinstance(raw_max_length, bool)
+        and raw_max_length > 0
+    ):
+        max_length = raw_max_length
+    else:
+        logger.warning(
+            "Ignoring invalid rerank.extra.max_length=%r (must be a positive int); "
+            "falling back to model default max_length.",
+            raw_max_length,
+        )
+        max_length = None
+
     def _factory() -> Scorer:
-        scorer = CrossEncoderScorer(rerank_config.model, device=device, batch_size=batch_size)
+        scorer_kwargs: dict[str, Any] = {"device": device, "batch_size": batch_size}
+        if max_length is not None:
+            scorer_kwargs["max_length"] = max_length
+        scorer = CrossEncoderScorer(rerank_config.model, **scorer_kwargs)
         scorer.ensure_loaded()
         return scorer
 

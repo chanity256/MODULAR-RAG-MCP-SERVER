@@ -522,3 +522,105 @@ def test_inference_failure_after_load_walks_channel2(tmp_path, registered):
     core.rerank("q", [RetrievalResult(chunk_id="c1", score=0.5, text="t", metadata={})])
     assert core.last_fallback is True
     assert core.last_error == "CrossEncoderReranker internal fallback"
+
+
+# ---------------------------------------------------------------------------
+# RMU1：rerank.extra.max_length 透传与校验（不改上方既有用例，只新增）
+# ---------------------------------------------------------------------------
+
+
+def test_default_factory_forwards_extra_max_length(tmp_path, registered, monkeypatch):
+    """rerank.extra.max_length 为正整数时透传给默认适配层。"""
+    import libs.reranker.cross_encoder_reranker as cer_module
+
+    captured: dict = {}
+
+    class _FakeScorer:
+        def __init__(self, model_name, **kwargs):
+            captured["model_name"] = model_name
+            captured.update(kwargs)
+
+        def ensure_loaded(self):
+            return self
+
+        def __call__(self, query, texts):
+            return [float(len(t)) for t in texts]
+
+    monkeypatch.setattr(cer_module, "CrossEncoderScorer", _FakeScorer)
+    settings = _settings(
+        tmp_path,
+        backend="cross_encoder",
+        model="cross-encoder/test-model",
+        extra={"device": "cpu", "batch_size": 16, "max_length": 512},
+    )
+
+    registered.create(settings).rerank("q", [RerankCandidate(id="a", text="aaa")])
+
+    assert captured == {
+        "model_name": "cross-encoder/test-model",
+        "device": "cpu",
+        "batch_size": 16,
+        "max_length": 512,
+    }
+
+
+@pytest.mark.parametrize("extra", [{}, {"max_length": None}], ids=["omitted", "none"])
+def test_default_factory_omits_max_length_when_absent_or_none(tmp_path, registered, monkeypatch, extra):
+    """extra.max_length 缺失或为 None 时不传 max_length 关键字（保持既有 _FakeScorer 兼容）。"""
+    import libs.reranker.cross_encoder_reranker as cer_module
+
+    captured_kwargs: dict = {}
+
+    class _FakeScorer:
+        def __init__(self, model_name, **kwargs):
+            captured_kwargs.update(kwargs)
+
+        def ensure_loaded(self):
+            return self
+
+        def __call__(self, query, texts):
+            return [0.5] * len(texts)
+
+    monkeypatch.setattr(cer_module, "CrossEncoderScorer", _FakeScorer)
+    settings = _settings(tmp_path, backend="cross_encoder", extra=extra)
+
+    registered.create(settings).rerank("q", [RerankCandidate(id="a", text="a")])
+
+    assert "max_length" not in captured_kwargs
+
+
+@pytest.mark.parametrize("bad_max_length", [0, -5, True, False, "512"])
+def test_default_factory_invalid_max_length_falls_back_and_warns(
+    tmp_path, registered, monkeypatch, caplog, bad_max_length
+):
+    """extra.max_length 非正 int 时回退 None（不传关键字）、记 warning 日志且不阻断精排。"""
+    import logging
+
+    import libs.reranker.cross_encoder_reranker as cer_module
+
+    captured_kwargs: dict = {}
+
+    class _FakeScorer:
+        def __init__(self, model_name, **kwargs):
+            captured_kwargs.update(kwargs)
+
+        def ensure_loaded(self):
+            return self
+
+        def __call__(self, query, texts):
+            return [0.9] * len(texts)
+
+    monkeypatch.setattr(cer_module, "CrossEncoderScorer", _FakeScorer)
+    settings = _settings(tmp_path, backend="cross_encoder", extra={"max_length": bad_max_length})
+
+    with caplog.at_level(logging.WARNING, logger="libs.reranker.cross_encoder_reranker"):
+        backend = registered.create(settings)
+        out = backend.rerank("q", [RerankCandidate(id="a", text="a")])
+
+    assert "max_length" not in captured_kwargs
+    assert backend.last_fallback is False
+    assert [r.id for r in out] == ["a"]
+    assert any(
+        rec.levelno == logging.WARNING and "max_length" in rec.getMessage()
+        for rec in caplog.records
+    )
