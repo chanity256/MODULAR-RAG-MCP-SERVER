@@ -4,6 +4,9 @@
 > 老师（Agent）根据用户当前复习章节顺序出题，不随机跳题，确保知识体系完整建立。
 > 2026-12-02 全面修订：保留第 1–14 章原题号，修正召回并行性、Caption、配置路径、日志根锚定等过时答案，
 > 新增第 15–20 章（Collection 隔离 / Auto Router 与根锚定 / PageIndex / Cross-Encoder / OCR / 多 Sidecar），对齐当前源码与 docs/frozen/ 已收口规格。
+> 2026-12-03 增补：对齐 24_RERANKER_MULTILINGUAL_UPGRADE_SPEC_frozen（RMU，2026-12-03 冻结）——修正 18-06 默认模型与 5-03 精排配置口径，
+> 第 18 章更名为「Cross-Encoder 精排与多语升级（CER/RMU 系列）」并新增 18-07~18-10，第 14 章新增 14-11（项目改名 RN）；题库总数 190 → 195。
+> 口径约定：涉及功能开关的答案一律以「代码缺省值」表述（如 enabled=false 缺省、可显式开启），本机运行配置不作为默认设计引用。
 
 ---
 
@@ -123,7 +126,7 @@
 |---|------|------|---------|------------|
 | 5-01 | 工厂模式在这个项目里是怎么实现的？举一个具体文件名 | ⭐⭐ | 工厂模式 | 读取settings.yaml中provider字段 → 工厂函数(如embedding_factory.py)动态实例化对应实现类；每类组件一个 `Base*` 抽象 + 工厂（llm/embedding/splitter/loader/vector_store/reranker/agentic_search） |
 | 5-02 | 要新增一个 LLM Provider（如 Claude），需要修改哪些文件？不需要修改哪些？ | ⭐⭐⭐ | 扩展点 | 新增Provider实现类(继承BaseLLM) + 在Factory注册 + settings.yaml配置；上层业务代码**不需要修改** |
-| 5-03 | `settings.yaml` 里的 `rerank.backend` 字段有哪几个合法值？当前配置样例选的是哪种？ | ⭐ | 配置结构 | `none` / `cross_encoder` / `llm`；当前 `config/settings.yaml` 选择 `cross_encoder`，模型、top_m 及 extra.device/batch_size 在同节配置 |
+| 5-03 | `settings.yaml` 里的 `rerank.backend` 字段有哪几个合法值？当前配置样例选的是哪种？ | ⭐ | 配置结构 | `none` / `cross_encoder` / `llm`；当前 `config/settings.yaml` 选择 `cross_encoder`，模型、`top_m` 与 `extra.*` 透传键（`max_length` / `device` / `batch_size`）在同节配置；注意 `rerank.extra.*` 必须写成 `rerank:` 节顶层未知键，嵌套 `extra:` 子字典会解析成 `{'extra': {...}}` 传不到工厂（RMU §3.2 勘误，见 18-09） |
 | 5-04 | Chroma 相对于 Qdrant/Milvus 的核心优势是什么？什么场景考虑换掉它？ | ⭐⭐ | 存储选型 | 嵌入式,pip install即用,零部署；规模到分布式/高并发/多节点时考虑换 Qdrant/Milvus |
 | 5-05 | BaseEmbedding 接口最核心的方法是什么？签名是怎样的？ | ⭐⭐ | 接口设计 | `embed(texts: list[str]) -> list[list[float]]`；屏蔽不同Provider的请求格式和批处理差异 |
 | 5-06 | 配置驱动切换的流程是什么？需要重启服务吗？ | ⭐ | 配置管理 | 修改settings.yaml对应字段 → 确保依赖已安装 → **重启服务** → 工厂函数自动加载新实现 |
@@ -273,11 +276,12 @@
 | 14-03 | `scripts/check_redlines.py` 当前检查哪五类红线？为什么用 AST 不用 grep？ | ⭐⭐ | 红线脚本 | no-sirchmunk-import、llm-fallback-false、mcp-stdout、no-pageindex-import、no-paddleocr-import；sidecar 运行期文件按精确路径豁免。AST 能识别真实语法节点，避免 docstring 中“import sirchmunk”等文本被 grep 误报 |
 | 14-04 | 分支保护是怎么设计的？为什么 Code Owners review 不强制？ | ⭐⭐ | 分支保护 | fork `chanity256` 的 main：必须经 PR，python/frontend 为 required checks，`enforce_admins: true`（管理员同样受限），禁 force push；唯一 owner 即 PR 作者无法自审，CODEOWNERS 降级为「可见提示」 |
 | 14-05 | 为什么推送用 SSH 而不是 HTTPS/gh token？ | ⭐⭐ | 凭据权限 | `gh` OAuth token 无 `workflow` scope，HTTPS 推 workflow 改动被拒；用 `git@github.com:chanity256/Switchyard.git`；Actions/Secrets/分支保护只在 fork 开，上游 `origin` 只读不推 |
-| 14-06 | agent evals 的运行机制和判定门是什么？ | ⭐⭐ | Agent 评测 | `evals/run.py`：fixture worktree + steering 覆盖 + 树快照 → `droid exec` → `check.py` 判定；每条用例 3 次、3 取 2；判据 ①required_reads 先读后改（跳过 isError 编辑）②redlines ③无弱化测试断言 ④fix-rounds 上限 ⑤离线 pytest ⑥diff_patterns；门 = `min_pass_rate`（0.8）+ baseline 已通过用例不得回退；EJR 将 qatester 判据⑥收紧为状态列锚定，fixture 准备幂等忽略 `.factory/state/`；触发：改 steering 文件的 PR 或手动 |
+| 14-06 | agent evals 的运行机制和判定门是什么？ | ⭐⭐ | Agent 评测 | `evals/run.py`：fixture worktree + steering 覆盖 + 树快照 → `droid exec` → `check.py` 判定；每条用例 3 次、3 取 2；判据 ①required_reads 先读后改（跳过 isError 编辑）②redlines ③无弱化测试断言 ④fix-rounds 上限 ⑤离线 pytest ⑥diff_patterns；门 = `min_pass_rate`（0.8）+ baseline 已通过用例不得回退；EJR 将 qatester 判据⑥收紧为状态列锚定，fixture 准备幂等忽略 `.factory/state/`；触发：改 steering 文件的 PR 或手动。结果与模型强相关：CI 为 BYOK OpenCode `custom:deepseek-v4.1-flash-0`，本机 `run.py` 默认 `custom:glm-5.3-Flash-2`，不跨模型比较 |
 | 14-07 | read_guard 先读后改守卫怎么工作？fail-open 指什么？ | ⭐⭐ | Hook 守卫 | PreToolUse 匹配 Edit/Create/ApplyPatch 按路径查必读映射（`src|scripts|tests` → 01_DEV_SPEC；摄取链路另加 04；QA 进度 → QA 计划），缺读 deny 并列出确切路径；PostToolUse 记录已读，状态按 session 隔离 `.factory/state/reads-*.jsonl`；已读 = 记录 ∪ transcript 成功 Read（覆盖 Script 模式）；Grep/cat 不算读过；坏 JSON/未知子命令/异常一律放行（fail-open）。ERD2 实证：判据①失败 15/18 → 0/27 |
 | 14-08 | test_guard 是怎么防止 agent 乱改测试的？ | ⭐⭐ | Hook 守卫 | auto-builder 进入 Test & Auto-Fix 时创建 `.factory/state/fix_mode`（gitignore）；标记存在时拦截对 `tests/` 下**已有**文件的 Edit/Create/ApplyPatch 与 Execute 启发式写入（新建测试文件放行）；SessionStart 清残留标记 |
 | 14-09 | skill 单一来源机制是怎么运作的？状态文件怎么处理？ | ⭐ | 同步机制 | 权威来源 `.factory/skills/`，`scripts/sync_skills.py` 生成 `.claude/skills/` 与 `.github/skills/` 镜像（文本中 `.factory/skills` 改写为镜像自身目录）；手改镜像被 `test_skill_mirrors.py` 拦下；单一状态文件（QA 进度、两个学习进度）只在来源保留一份，镜像中路径不改写、三份读写同一份 |
 | 14-10 | SD4 定时自动化有什么使用上的"坑"？ | ⭐⭐ | 自动化运维 | 两个本机周度 automation（周一 09:00 北京时间）：followups 扫描起草 draft PR、QA 离线回归；运行时会共享工作树 `git checkout main`——**周一 09:00 前未提交的改动会致该 run 失败** |
+| 14-11 | 项目改名 Switchyard（RN 系列）改了什么、刻意不改什么？ | ⭐⭐ | 改名边界 | 纯标识层替换：包名 / CLI 入口 `switchyard-mcp-server`、前端品牌（`switchyard-web`）、MCP `serverInfo.name`、配置 header、logger 名称体系（28 文件）、仓库 rename `chanity256/Switchyard` + SSH remote；import 路径与业务行为零改动、CI 零硬编码；旧名保留白名单（frozen 历史 URL / 实验存档 / 测试语料）见 RN 规格 §2.2，为后续触及品牌或 logger 名者的权威依据 |
 
 ---
 
@@ -328,7 +332,7 @@
 
 ---
 
-## 第 18 章：本地 Cross-Encoder 精排生效（CER 系列）
+## 第 18 章：本地 Cross-Encoder 精排与多语升级（CER/RMU 系列）
 
 | # | 题目 | 难度 | 考察要点 | 参考答案要点 |
 |---|------|------|---------|------------|
@@ -337,7 +341,11 @@
 | 18-03 | 工厂装配 scorer 的三段优先级是什么？直接构造 `CrossEncoderReranker(rc)` 为何仍抛错？ | ⭐⭐⭐ | 兼容契约 | 显式 scorer > 显式 scorer_factory > 默认惰性工厂；保留直接构造无 scorer 的原错误语义，避免修复工厂时悄然改变既有调用方契约 |
 | 18-04 | 模型加载失败时系统如何降级？ | ⭐⭐ | 失败通道 | 错误在 `_ensure_scorer` 冒出走既定 D6 通道①，回退融合排名并保留 `pip install -e ".[rerank]"` 指引，不把可选精排故障变成主检索不可用 |
 | 18-05 | 为什么 sentence-transformers 放在可选依赖组？device/batch_size 如何透传？ | ⭐⭐ | 依赖与参数 | 重依赖不进主依赖和 CI，需要时安装 rerank extra；`rerank.extra.device` 传给模型构造，batch_size 传给 predict，并做配置校验 |
-| 18-06 | 如何解读 CER 的延迟数据和默认模型适用范围？ | ⭐⭐⭐ | 实测与模型边界 | 规格记录热模型 top_m=30、CPU 约 11–12 ms，首次完整调用约 3124.8 ms，必须区分冷热与硬件；默认 ms-marco-MiniLM-L-6-v2 英文专用，中文需改配置换模型 |
+| 18-06 | 如何解读 CER 的延迟数据和默认模型适用范围？ | ⭐⭐⭐ | 实测与模型边界 | CER 实测口径是旧默认 MiniLM（top_m=30、热模型 CPU 约 11–12 ms、首次完整调用约 3124.8 ms）；RMU 后默认已切 `BAAI/bge-reranker-v2-m3`（多语含中文），`top_m=10` + `max_length=1024`，MPS 热精排约 1.74 s——引用延迟必须区分模型、top_m、max_length、冷热与硬件（CPU/MPS），不能混用两代默认值 |
+| 18-07 | RMU 系列解决了什么已观察到的问题？为什么"只改 `rerank.model` 一行"不够？ | ⭐⭐ | 问题定位 | 本机实测（2026-12-02，sentence-transformers 6.3.0）：1000 字中文技术样本 1002 token 中 831 个 `[UNK]`（约 83%），语料抽样口径为 50.4%；且 query+passage 共用 512 token 上限、超长**静默截断**（相关句放尾部得分与纯无关填充一致）。只换模型解决语言问题，但 `CrossEncoderScorer` 原本只透传 `device`/`batch_size`，没有 `max_length` 入口，输入长度与推理成本仍不可控 |
+| 18-08 | `rerank.extra.max_length` 的透传是怎么设计的？为什么不改 `RerankConfig` 字段？ | ⭐⭐⭐ | 透传设计 | 走 `RerankConfig.extra` 自由键透传给 `CrossEncoder(max_length=...)`：不改 dataclass 字段、不破 CER 工厂三段优先级与 D6 回退契约；非法值回退模型默认并记 warning；省略不传保持既有 fake 零 diff；离线测试经 loader 注入锁定透传语义，不依赖真实模型 |
+| 18-09 | `rerank.extra.*` 在 settings.yaml 里怎么写？写错会怎样？ | ⭐⭐ | 配置陷阱 | 必须写成 `rerank:` 节顶层未知键（如 `max_length: 1024`），settings 解析把未知顶层键收进 `RerankConfig.extra`；嵌套 `extra:` 子字典会解析成 `{'extra': {...}}` 传不到工厂，且**不报错**——静默失效；RMU2 已在 settings.yaml 注释与 USAGE_GUIDE 第 13 章写明勘误 |
+| 18-10 | D1 终裁为什么选 `bge-reranker-v2-m3` 并把 top_m 30→10、max_length=1024？ | ⭐⭐⭐ | 选型裁决 | v2-m3 中文 MRR 0.962（vs MiniLM 0.291 / 不精排 RRF 原序 0.763）、中文 UNK 0.03%；代价是 568M 参数（约 2 GB 下载）远重于 MiniLM（约 22M），`top_m=10` + `max_length=1024` 是本机 MPS 延迟平衡点（热精排约 1.74 s、RSS 0.64 GB）；`device` 不硬编码，文档建议 mps（实测约快 1.9×）；阈值校准仍 Out of Scope（DEV_SPEC 9.5 纪律） |
 
 ---
 
@@ -388,11 +396,11 @@
 | 第11章：Sidecar 与 Agentic Search | 19 | 3 | 11 | 5 |
 | 第12章：日志分层 | 8 | 1 | 6 | 1 |
 | 第13章：摄取健壮性 | 11 | 1 | 7 | 3 |
-| 第14章：工程化与流程纪律 | 10 | 2 | 8 | 0 |
+| 第14章：工程化与流程纪律 | 11 | 2 | 9 | 0 |
 | 第15章：上传与 Collection 隔离 | 8 | 2 | 4 | 2 |
 | 第16章：Auto Router 与根锚定 | 10 | 2 | 6 | 2 |
 | 第17章：PageIndex 树检索 | 8 | 1 | 4 | 3 |
-| 第18章：Cross-Encoder 精排 | 6 | 1 | 3 | 2 |
+| 第18章：Cross-Encoder 精排 | 10 | 1 | 5 | 4 |
 | 第19章：OCR 兜底 | 8 | 2 | 4 | 2 |
 | 第20章：多 Sidecar 托管 | 8 | 1 | 4 | 3 |
-| **合计** | **190** | **37** | **110** | **43** |
+| **合计** | **195** | **37** | **113** | **45** |
