@@ -2,6 +2,11 @@
 
 # Reranker 中文/多语适配与输入长度治理规格 (RERANKER_MULTILINGUAL_UPGRADE_SPEC)
 
+> **📌 冻结记录**
+>
+> - 冻结时间：2026-12-03
+> - 完成概要：RMU0–RMU3 全部交付收口（任务表 4/4、验收清单 8/8）——RMU0 四项实测落盘 §5.1（v2-m3 中文 UNK 0.03% vs MiniLM 50.4%、中文 MRR 0.962 vs MiniLM 0.291 / RRF 0.763、RSS 0.64 GB、MPS@1024 `top_m=10` 热精排 1.74 s）+ D1 终裁（采纳 `bge-reranker-v2-m3` + `top_m` 30→10 + `max_length=1024` + `device` 文档建议 mps，§1.4）；RMU1 `rerank.extra.max_length` 透传（既有用例零改动）；RMU2 默认配置与 USAGE_GUIDE 第 13 章（含 `rerank.extra.*` 顶层键写法勘误）；RMU3 门控冒烟 5 passed（中英文 sanity、经工厂路径 `max_length` 生效断言、端到端 `fallback=false`、生产 CLI 中文查询实证）。附带发现已记录 §5.1（嵌套 `extra:` 子字典解析陷阱）。
+>
 > 版本：0.2 — 评审修订（2026-12-02：按本机复核更正语料现状、金标集语言分布与 chunk ID 可用性、`bge-reranker-large` 体量、既有单测计数；明确 `max_length` 非法值的校验位置与注入 `loader` 语义、warning 日志实现；补「已知代价与风险」小节、评测分桶与 top-30 召回记录、RMU2 / RMU3 验收口径与隐私注记；按用户裁定删除 `-large` 候选、确定 fixture 隔离摄取与 `cache/rmu0/` 存放、写定 D1 门槛数值，见 §5.1）；v0.1 — 立项版（2026-12-02，由 `backlog/reranker-multilingual-upgrade_backlog.md` 单文件晋升为可执行规格）；`RMU0` 为默认模型切换的前置实测与 D1 终裁门，`RMU1`（`max_length` 透传）具独立价值、可在 D1 前独立实施
 >
 > 起源与决策依据：由 `backlog/reranker-multilingual-upgrade_backlog.md` 单文件晋升，原文见 git 历史；提案起源为会话调研（2026-12-02，非文件来源：评估「`chunk_size` 上调是否必须更换 reranker」的论断并在本机实测默认模型）。契约依据与关联：[20_CROSS_ENCODER_RERANKER_SPEC_frozen.md](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md)（CER 冻结契约：Scorer 协议、工厂三段优先级、D6 通道①/② 失败划分、门控冒烟；§2.2「模型选型对比 / 更换 / 微调」Out of Scope、§3.4 风险 6 默认模型英文专用）、[01_DEV_SPEC_frozen.md](../frozen/01_DEV_SPEC_frozen.md)（D6 / B7.8 / §9.5 阈值纪律）、[USAGE_GUIDE.md](../reference/USAGE_GUIDE.md) 第 13 章「本地 Cross-Encoder 精排」

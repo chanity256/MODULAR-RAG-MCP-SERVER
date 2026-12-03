@@ -787,7 +787,7 @@ RAG_PAGEINDEX_INTEGRATION=1 pytest tests/e2e/test_pageindex_integration.py -v -s
 
 ## 13. 本地 Cross-Encoder 精排
 
-`config/settings.yaml` 的 `rerank` 节默认配置为 `backend: cross_encoder` + `model: BAAI/bge-reranker-v2-m3` + `top_m: 10` + `extra.max_length: 1024`（RMU 系列 D1 终裁 2026-12-03；设计契约见 DEV_SPEC D6 / B7.8，交付规格见 [20_CROSS_ENCODER_RERANKER_SPEC_frozen](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md) 与 [RERANKER_MULTILINGUAL_UPGRADE_SPEC](../specs/RERANKER_MULTILINGUAL_UPGRADE_SPEC.md)）。精排在 RRF 融合之后执行，只对 `top_m` 条候选打分重排。
+`config/settings.yaml` 的 `rerank` 节默认配置为 `backend: cross_encoder` + `model: BAAI/bge-reranker-v2-m3` + `top_m: 10` + 顶层键 `max_length: 1024`（自由键收进 `rerank.extra`，注意**不嵌套** `extra:` 子字典；RMU 系列 D1 终裁 2026-12-03；设计契约见 DEV_SPEC D6 / B7.8，交付规格见 [20_CROSS_ENCODER_RERANKER_SPEC_frozen](../frozen/20_CROSS_ENCODER_RERANKER_SPEC_frozen.md) 与 [24_RERANKER_MULTILINGUAL_UPGRADE_SPEC_frozen](../frozen/24_RERANKER_MULTILINGUAL_UPGRADE_SPEC_frozen.md)）。精排在 RRF 融合之后执行，只对 `top_m` 条候选打分重排。
 
 **安装（可选依赖组）**：`sentence-transformers` 连带 torch（CPU 版约 2 GB 磁盘），不进主依赖、不进 CI：
 
