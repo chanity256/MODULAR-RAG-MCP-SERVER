@@ -215,3 +215,110 @@ def test_empty_texts_returns_empty() -> None:
     scorer = CrossEncoderScorer("m", loader=lambda name: model)
 
     assert scorer("q", []) == []
+
+
+# ---------------------------------------------------------------------------
+# RMU1：max_length 透传与校验（只新增，不改上方既有用例）
+# ---------------------------------------------------------------------------
+
+
+def test_constructor_with_max_length_is_zero_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    """传入 max_length 时构造仍零 IO：不 import sentence_transformers、不触发加载。"""
+
+    class _BlockImport:
+        def find_spec(self, name, path=None, target=None):
+            if name == "sentence_transformers" or name.startswith("sentence_transformers."):
+                raise ImportError("blocked: constructor must not import sentence_transformers")
+            return None
+
+    monkeypatch.delitem(sys.modules, "sentence_transformers", raising=False)
+    monkeypatch.setattr(sys, "meta_path", [_BlockImport(), *sys.meta_path])
+
+    scorer = CrossEncoderScorer("cross-encoder/test-model", max_length=512)
+
+    assert scorer._model is None
+
+
+def test_default_loader_passes_max_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    """默认 loader 在 max_length 为正整数时将其透传给 CrossEncoder。"""
+    captured: dict[str, object] = {}
+
+    class _FakeCrossEncoder:
+        def __init__(self, model_name: str, **kwargs: object) -> None:
+            captured["model_name"] = model_name
+            captured.update(kwargs)
+
+        def predict(self, pairs: list[tuple[str, str]], batch_size: int = 32) -> list[float]:
+            return [0.8] * len(pairs)
+
+    fake_module = types.ModuleType("sentence_transformers")
+    fake_module.CrossEncoder = _FakeCrossEncoder  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", fake_module)
+
+    scorer = CrossEncoderScorer("cross-encoder/test-model", device="cpu", max_length=512)
+    scores = scorer("q", ["t"])
+
+    assert captured == {
+        "model_name": "cross-encoder/test-model",
+        "device": "cpu",
+        "max_length": 512,
+    }
+    assert scores == [0.8]
+
+
+def test_default_loader_omits_max_length_when_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    """默认 loader 在 max_length=None 时不传 max_length 关键字（保持既有 fake 兼容）。"""
+    captured_kwargs: dict[str, object] = {}
+
+    class _FakeCrossEncoder:
+        def __init__(self, model_name: str, **kwargs: object) -> None:
+            captured_kwargs.update(kwargs)
+
+        def predict(self, pairs: list[tuple[str, str]], batch_size: int = 32) -> list[float]:
+            return [0.4] * len(pairs)
+
+    fake_module = types.ModuleType("sentence_transformers")
+    fake_module.CrossEncoder = _FakeCrossEncoder  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", fake_module)
+
+    scorer = CrossEncoderScorer("cross-encoder/test-model", device="cpu")
+    scorer("q", ["t"])
+
+    assert captured_kwargs == {"device": "cpu"}
+    assert "max_length" not in captured_kwargs
+
+
+@pytest.mark.parametrize("bad_max_length", [0, -1, True, False, "512", 1.5])
+def test_invalid_max_length_raises_readable_error(bad_max_length: object) -> None:
+    """非法 max_length 在 ensure_loaded 抛可读 RuntimeError，不包装为 HF_ENDPOINT、不调 loader。"""
+    loader_calls: list[str] = []
+
+    def loader(name: str) -> object:
+        loader_calls.append(name)
+        return _FakeModel([0.5])
+
+    scorer = CrossEncoderScorer("cross-encoder/test-model", loader=loader, max_length=bad_max_length)  # type: ignore[arg-type]
+
+    with pytest.raises(RuntimeError, match="max_length") as exc_info:
+        scorer.ensure_loaded()
+
+    msg = str(exc_info.value)
+    assert "rerank.extra.max_length" in msg
+    assert "HF_ENDPOINT" not in msg
+    assert loader_calls == []
+
+
+def test_injected_loader_only_receives_model_name_when_max_length_set() -> None:
+    """注入 loader 签名固定为 (model_name) -> ScorerLike，不接收 max_length。"""
+    received_args: list[tuple[object, ...]] = []
+    model = _FakeModel([0.7])
+
+    def loader(*args: object) -> object:
+        received_args.append(args)
+        return model
+
+    scorer = CrossEncoderScorer("cross-encoder/test-model", loader=loader, max_length=512)
+    scores = scorer("q", ["t"])
+
+    assert received_args == [("cross-encoder/test-model",)]
+    assert scores == [0.7]
