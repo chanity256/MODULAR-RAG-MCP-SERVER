@@ -49,12 +49,12 @@ splitter:
 # Ingestion Pipeline 配置（阶段 C5 引入，可选节）
 ingestion:
   chunk_refiner:
-    use_llm: false           # true 时经 LLM 智能重写（失败自动降级规则模式）
+    use_llm: true           # true 时经 LLM 智能重写（失败自动降级规则模式）
     prompt_path: config/prompts/chunk_refinement.txt
   metadata_enricher:
-    use_llm: false           # true 时经 LLM 生成 title/summary/tags（失败降级规则模式）
+    use_llm: true           # true 时经 LLM 生成 title/summary/tags（失败降级规则模式）
   image_captioner:
-    enabled: false           # true 时经 Vision LLM 生成图片 caption（失败保留 image_refs 不阻塞）
+    enabled: true           # true 时经 Vision LLM 生成图片 caption（失败保留 image_refs 不阻塞）
     prompt_path: config/prompts/image_captioning.txt
   batch_size: 32             # 编码批大小（C10 BatchProcessor：每批一次底层调用）
   # 以下三个子节可选，整体或单字段缺失均走默认值（见 docs/frozen/04_INGESTION_ROBUSTNESS_SPEC_frozen.md 第 6 章）。
@@ -74,18 +74,18 @@ ingestion:
   #   chunk_version: auto      # auto = splitter 类型 + chunk_size/overlap + refiner 模式
   #   embedding_version: auto  # auto = provider + model + 维度
   #   on_embedding_mismatch: stale   # stale = 告警并跳过 | rebuild = 提示需全量重建（不自动执行）
-  # ocr:                       # 扫描件 PDF 逐页 OCR 兜底（OCR 系列，缺省 = 整节缺失走默认，行为与基线一致）
-  #   enabled: false           # true 需先启动 sidecar（scripts/ocr/start_sidecar.sh，独立 venv .venv-ocr；或 start_api.py --manage-sidecar 托管）
-  #   backend: paddleocr_http  # 唯一生产后端（fake 仅供测试注入）
-  #   base_url: http://127.0.0.1:8586
-  #   api_token: ${OCR_API_TOKEN}  # 从环境变量解析，不落盘；enabled=true 时必须可解析
-  #   timeout_s: 180           # 单批请求总超时（秒；OCR0 实测校准：10 页高密度批最坏 ~115 s）
-  #   min_page_chars: 20       # 逐页去空白字符数低于此值才触发 OCR
-  #   skip_blank_pages: true   # 跳过无文字且无视觉内容信号的纯空白分隔页
-  #   on_error: fallback       # fallback = 降级告警退回现状 | fail = 抛 load 失败进 failed_stage（--retry-failed 可重跑）
-  #   max_pages_per_request: 10  # 单次 HTTP 切片页数上限
-  #   dpi: 200                 # sidecar 栅格化 DPI（72–600；OCR0 终裁默认 200 + PP-OCRv5 mobile 模型）
-  #   lang: ch                 # PaddleOCR 语言参数
+  ocr:                       # 扫描件 PDF 逐页 OCR 兜底（OCR 系列，缺省 = 整节缺失走默认，行为与基线一致）
+     enabled: true     # true 需先启动 sidecar（scripts/ocr/start_sidecar.sh，独立 venv .venv-ocr；或 start_api.py --manage-sidecar 托管）
+     backend: paddleocr_http  # 唯一生产后端（fake 仅供测试注入）
+     base_url: http://127.0.0.1:8586
+     api_token: ${OCR_API_TOKEN}  # 从环境变量解析，不落盘；enabled=true 时必须可解析
+     timeout_s: 180           # 单批请求总超时（秒；OCR0 实测校准：10 页高密度批最坏 ~115 s）
+     min_page_chars: 20       # 逐页去空白字符数低于此值才触发 OCR
+     skip_blank_pages: true   # 跳过无文字且无视觉内容信号的纯空白分隔页
+     on_error: fallback       # fallback = 降级告警退回现状 | fail = 抛 load 失败进 failed_stage（--retry-failed 可重跑）
+     max_pages_per_request: 10  # 单次 HTTP 切片页数上限
+     dpi: 200                 # sidecar 栅格化 DPI（72–600；OCR0 终裁默认 200 + PP-OCRv5 mobile 模型）
+     lang: ch                 # PaddleOCR 语言参数
 
 # 检索配置
 retrieval:
@@ -183,7 +183,7 @@ chat:
 # 检索模式路由器（可选节，MODE_ROUTER_SPEC §3.3；缺失走默认，非法值启动即报错）。
 # enabled=false 时零加载，Chat 行为与基线完全一致；true 需先提供 Cloudflare 凭据。
 mode_router:
-  enabled: false                 # true 才提供 auto 检索模式（Web UI 出现 Auto 选项）
+  enabled: true                 # true 才提供 auto 检索模式（Web UI 出现 Auto 选项）
   backend: cloudflare_workers_ai # MR1 只接受 cloudflare_workers_ai；typesafe（MR6）/ openai_compatible（MR7）交付后开放
   model: clef-flash              # Workers AI：clef | clef-flash（D2 终裁默认 clef-flash）
   account_id: ${CLOUDFLARE_ACCOUNT_ID}  # 仅 cloudflare_workers_ai；从环境变量解析；enabled=true 时必须可解析
@@ -199,7 +199,7 @@ mode_router:
 # + 索引同步（scripts/pageindex_sync.py）；建树会把文档全文发给 sidecar 配置的
 # LLM（隐私见规格 §8）。
 tree_search:
-  enabled: false                 # true 需先启动 sidecar 并设置 PAGEINDEX_API_TOKEN（或 start_api.py --manage-sidecar 托管）
+  enabled: true                 # true 需先启动 sidecar 并设置 PAGEINDEX_API_TOKEN（或 start_api.py --manage-sidecar 托管）
   backend: pageindex_http        # 唯一生产后端（fake 仅供测试注入）
   base_url: http://127.0.0.1:8585
   api_token: ${PAGEINDEX_API_TOKEN}  # 从环境变量解析，不落盘；enabled=true 时必须可解析
