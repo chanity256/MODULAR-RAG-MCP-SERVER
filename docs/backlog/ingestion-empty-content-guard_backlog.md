@@ -40,3 +40,4 @@
 ## 4. 流转记录
 
 - 2026-11-23：机器起草（SD4.2 每周 followups 扫描；证据 = PI 台账候选池 + logs/app 2026-11-21/22 异常摘要）。
+- 2026-12-05：**§2 第 2 问「空文本防护」子项由 LB1 实证收敛并先行落地**（用户批准的最小修复，LONGDOC_HYBRID_BENCHMARK LB1）：官方 SEC 10-K（BA/XOM 2024）存在裸页码独占 chunk（如 `"56"`），`ChunkRefiner._rule_based_refine` 的页噪声规则整行剔除后 chunk 文本变 `""`，pipeline 不丢弃空 chunk，embed 客户端 `texts[i] must be non-empty string` 拒绝、整文件摄取失败。修复：`src/ingestion/pipeline.py` transform 之后、encode 之前统一丢弃空白 chunk（告警 + trace `empty_dropped` 计数）；单测 `tests/unit/test_ingestion_empty_chunk_guard.py`（裸页码丢弃 + 正常 chunk 零干预）。**本提案其余项（`_chroma_safe_value` 空 list / 回滚连锁）仍待立项**，原 `images` 空 list 校验问题未修复（Suite B 1.7 MB 文件仍无法入 Hybrid 库，LONGDOC 规格已按 D6-b 剔除）。
