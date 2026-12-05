@@ -340,10 +340,22 @@ class IngestionPipeline:
                 for step, transform in enumerate(transforms, start=1):
                     chunks = transform.transform(chunks, trace=trace)
                     self._emit_progress(on_progress, STAGE_TRANSFORM, step, len(transforms))
+                # 空文本 chunk 防御（ingestion-empty-content-guard 家族）：LB1 实证
+                # 裸页码 chunk（如 "56"）整行命中 Refiner 页噪声规则后被清空，
+                # 空 chunk 传到 embed 会被客户端 `texts[i] must be non-empty string`
+                # 拒绝。此处统一丢弃空白 chunk 并在 trace 记数，正常 chunk 不受影响。
+                empty_dropped = sum(1 for c in chunks if not c.text.strip())
+                if empty_dropped:
+                    self._logger.warning(
+                        "dropped %d empty-text chunk(s) after transform for %s",
+                        empty_dropped, source,
+                    )
+                    chunks = [c for c in chunks if c.text.strip()]
                 trace.record_stage(
                     STAGE_TRANSFORM,
                     method="pipeline",
-                    details={"chunks": len(chunks), "steps": [t.name for t in transforms]},
+                    details={"chunks": len(chunks), "steps": [t.name for t in transforms],
+                             "empty_dropped": empty_dropped},
                 )
             self._logger.info("transformed %d chunks (rule/LLM degradation handled inside)", len(chunks))
 
