@@ -280,7 +280,11 @@ class PageSpanMapper:
         persist = resolve_project_root() / "data" / "db" / "chroma"
         name = getattr(self._settings.vector_store, "collection", None) or DEFAULT_COLLECTION
         client = chromadb.PersistentClient(path=str(persist))
-        data = client.get_collection(name).get(include=["metadatas", "documents"])
+        try:
+            data = client.get_collection(name).get(include=["metadatas", "documents"])
+        except chromadb.errors.NotFoundError:
+            # 干净环境 / CI 无本地库：视作无存储 chunk（Hybrid 证据全部 unmappable）
+            return []
         out = []
         for cid, text, meta in zip(data["ids"], data["documents"] or [], data["metadatas"]):
             if meta.get("collection") == collection:
