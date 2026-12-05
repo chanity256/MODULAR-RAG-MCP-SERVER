@@ -426,6 +426,74 @@ class TestRunBenchmark:
         assert cell["n"] == 1  # 仅 q2 计入聚合
         assert cell["n_errors"] == 1
 
+    def test_resume_retries_error_rows(self, tmp_path):
+        """LB4 续跑语义：error 行不算完成——下次续跑重试该单元格。"""
+        suite = _suite_file(tmp_path, self._questions())
+        attempts = {"n": 0}
+
+        class _FlakyThenOk:
+            def retrieve(self, query, *, collection=None, top_k=None, trace=None):
+                from core.chat.retriever import ChatRetrievalResult
+
+                attempts["n"] += 1
+                if "q1" in query and attempts["n"] <= 1:
+                    raise TimeoutError("sidecar timeout")
+                return ChatRetrievalResult(results=[])
+
+        retrievers = {g: _FlakyThenOk() for g in (bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD)}
+        gens = {g: _FakeGen(max_chunks=8) for g in (bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD)}
+
+        def factory(group, budget):
+            return {"retriever": retrievers[group], "generator": gens[group], "gen_chunks": 8}
+
+        settings = SimpleNamespace(chat=SimpleNamespace(max_context_chunks=8))
+        out_dir = tmp_path / "run"
+        common = dict(
+            suites={"S": suite}, collections={"S": "lb_x"},
+            groups=[bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD], rounds=1,
+            settings=settings, out_dir=out_dir, top_k=8, dry_run=True,
+            records={"lb_x": []}, retriever_factory=factory,
+        )
+        summary1 = bench.run_benchmark(**common)
+        assert summary1["summary"]["S"][f"{bench.GROUP_LONGDOC_PROD}/locate"]["n_errors"] == 1
+        # 续跑：error 单元格被重试且成功；q2 不再调用
+        summary2 = bench.run_benchmark(**common)
+        cell2 = summary2["summary"]["S"][f"{bench.GROUP_LONGDOC_PROD}/locate"]
+        assert cell2["n_errors"] == 0  # 重试成功后旧 error 行不进聚合
+        assert cell2["n"] == 2  # q1 + q2 都计入
+        lines = (out_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 5  # 4 首轮 + 1 条历史 error 行（保留作审计）
+        assert sum(1 for l in lines if json.loads(l).get("error")) == 1
+
+    def test_circuit_breaker_stops_run(self, tmp_path):
+        """断网熔断：连续 5 个单元格失败即停止执行，剩余单元格不被写成 error。"""
+        suite = _suite_file(tmp_path, self._questions())
+
+        class _AlwaysFail:
+            def retrieve(self, query, *, collection=None, top_k=None, trace=None):
+                raise ConnectionError("network unreachable")
+
+        retrievers = {g: _AlwaysFail() for g in (bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD)}
+        gens = {g: _FakeGen(max_chunks=8) for g in (bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD)}
+
+        def factory(group, budget):
+            return {"retriever": retrievers[group], "generator": gens[group], "gen_chunks": 8}
+
+        settings = SimpleNamespace(chat=SimpleNamespace(max_context_chunks=8))
+        out_dir = tmp_path / "run"
+        summary = bench.run_benchmark(
+            suites={"S": suite}, collections={"S": "lb_x"},
+            groups=[bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD], rounds=3,
+            settings=settings, out_dir=out_dir, top_k=8, dry_run=True,
+            records={"lb_x": []}, retriever_factory=factory,
+        )
+        assert summary["circuit_open"] is True
+        lines = [json.loads(l) for l in (out_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()]
+        # 熔断在连续 5 个失败后触发，之后不再产生新 error 行
+        assert len(lines) == bench.ERROR_CIRCUIT_BREAK
+        assert all(r.get("error") for r in lines)
+        assert (out_dir / "summary.json").is_file()  # 收盘时汇总仍落盘
+
     def test_resume_skips_existing_records(self, tmp_path):
         """LB4 续跑：已有 (suite, 题, 组, 轮) 不重复执行，汇总包含历史行。"""
         suite = _suite_file(tmp_path, self._questions())
