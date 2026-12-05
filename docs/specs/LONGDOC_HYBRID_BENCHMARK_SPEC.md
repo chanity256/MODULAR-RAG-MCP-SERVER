@@ -229,7 +229,7 @@ scripts/benchmark_longdoc_vs_hybrid.py（主 venv；RAG_BENCHMARK_LIVE=1 才触�
 | Hybrid 建库 | embedding 约 5–6K chunk；D2-b 且开启 LLM transform 时另加每 chunk 1–2 次 LLM 调用 | 约 5 倍 |
 | 单份最长文件建树 | — | 436 页外推约 1,390 s，接近 `index_timeout_s=1800`，LB1 记录实测 |
 
-Phase 1（A-Lite 22 + B 8 + C 20 = 50 题，4 组 × 3 轮，D3-a / D6-b 终裁口径）：LongDoc 检索约 8.9K token/题 × 50 × 3 ≈ 1.3M token；生成与 Judge 调用各约 600 次，token 随上下文体量变化，LB2 用 fake 运行统计调用次数后给出精确上限。D7：LB4 与 LB6 执行前把上述估算与实测页数提交用户确认。
+Phase 1（A-Lite 22 + B 8 + C 20 = 50 题，4 组 × 3 轮，D3-a / D6-b 终裁口径）：LongDoc 检索约 8.9K token/题 × 50 × 3 ≈ 1.3M token；生成 600 次；Judge 每条回答 1–2 次（逐条判定恒发，引用核验在回答含 `[n]` 标记时才发），合计约 600–1,200 次；token 随上下文体量变化，LB2 用 fake 运行统计调用次数后给出精确上限。D7：LB4 与 LB6 执行前把上述估算与实测页数提交用户确认。
 
 ### 3.9 选型理由
 
@@ -252,7 +252,7 @@ Phase 1（A-Lite 22 + B 8 + C 20 = 50 题，4 组 × 3 轮，D3-a / D6-b 终裁�
 | LB0 | 前置决策终裁与阻塞处置 | D2–D6 终裁结果回填 §1.4；D6 选 a 时其依赖提案已立项并交付、1.7 MB 文件可成功入 Hybrid 库，选 b 时 Suite B 剔除清单定稿 | 已完成（2026-12-05：D2-a / D3-a / D4 GLM `glm-5.3-flash` + 0.85 / D5 ×3 / D6-b，剔除清单见 §1.4 D6） |
 | LB1 | 语料与题集构建 | 官方仓库本地缓存于 gitignored `cache/benchmarks/`，按 D3 生成语料清单（含 SHA256 与实际页数，按 `files` 字段建）；A-Lite / B / C 三套题集统一 schema 并经用户逐条确认；B 的 `gold_spans` 经标题索引转换并抽检；隔离语料双边入库，一致性检查断言文件集合完全重合；建库耗时 / token / 磁盘实测记录；§3.8 估算以实测回填 | 已完成（2026-12-05：官方仓库缓存 628 MB；A-Lite 22 / B 8 / C 20 题集经确认，B 行区间经生产 `HeadingIndex` 重算与 fixture 8/8 零漂移；双边入库 A-Lite 8 PDF 8,368 chunk + B 320 + C 111，树 19 文件全部成功；一致性检查 PASS；建树实测 48m07s / 1,583 页，见 `cache/benchmarks/lb1/build_cost.json`；期间落地空 chunk 防御修复，见 §1.4 D6 关联与 ingestion-empty-content-guard 台账） |
 | LB2 | 对比运行器 `scripts/benchmark_longdoc_vs_hybrid.py` + 离线单测 | 四个对照组经 `HybridChatRetriever` / `TreeChatRetriever` + 同一 `AnswerGenerator` 装配；`PageSpanMapper` 与 ①②④ 层指标实现；配置快照与版本记录落盘；`RAG_BENCHMARK_LIVE=1` 门控；§4 离线单测全绿并进 `pytest tests`；`check_redlines.py` 0 违规 | 已完成（2026-12-05：四组装配 + LongDoc 先跑出预算 C̄、Hybrid 首轮缓存后两轮复用（D5）；`PageSpanMapper` chunk_index 对位重放 + hash 复算漂移检测，重放多于 stored 合法（LB1 空 chunk 防御）；`--dry-run` 零网络冒烟 4 组 ×3 轮 records/summary 落盘；离线单测 18 例全绿，`test_spec_structure` / `test_docs_links` 全绿，`check_redlines.py` 0 违规） |
-| LB3 | 盲审 Judge 与统计模块 + 离线单测 | 去标识与归一化、映射还原、逐条 `key_points` 判定、`Strict Accuracy` / `Contradiction Rate` / `Citation Faithfulness`、`paired_p` 实现；离线单测覆盖去标识断言与统计边界 | 未开始 |
+| LB3 | 盲审 Judge 与统计模块 + 离线单测 | 去标识与归一化、映射还原、逐条 `key_points` 判定、`Strict Accuracy` / `Contradiction Rate` / `Citation Faithfulness`、`paired_p` 实现；离线单测覆盖去标识断言与统计边界 | 已完成（2026-12-05：`scripts/benchmark_blind_judge.py`——`[n]`→中性 `[Ck]` 重编号 + 位置回显剥除（对齐生产位置头格式）+ 盲审映射单独落盘评后还原 + Judge 输入禁组名断言；逐条判定与 Citation 单独一轮；`paired_p` 双侧符号翻转 10,000 次固定种子，n<10 只报描述统计；D4 人工抽检 ≥15% 按组分层导出 + `--audit-results` 一致率门 0.85；LB2 运行器补 `answer`/`evidence` 字段；离线单测 26 例全绿（含去标识断言与全同/全胜/空集/单配对边界），LB2 回归 18 例全绿） |
 | LB4 | Phase 1 门控实测（D7 预算确认后） | A-Lite + B + C 共 50 题（D3-a / D6-b 终裁口径）四组 × 3 轮完成，Suite D 消融与建库成本落地；四层指标全部有数；人工抽检 ≥ 15% 盲审样本，一致率达到 D4 门槛；`Unmappable Rate` 记录在案 | 门控未触发 |
 | LB5 | 结果归档与演进建议 | `docs/analysis/longdoc-vs-hybrid-benchmark.md` 落盘（分题型对比、差异归因、延迟-成本-准确率边界、选档建议，只含聚合数据与脱敏示例）并登记 MOC；对是否改造 `evaluate.py`、是否讨论 `longdoc` 进入 Mode Router 给出明确建议，推进项另起 backlog 提案；`tests/unit/test_docs_links.py` 全绿 | 未开始 |
 | LB6 | （门控）A-Full 扩展验证 | 仅当 LB4 主要对比 `paired_p ≥ 0.05` 且用户批准建树与查询预算时触发；验收同 LB4，补 3 轮方差，并与官方榜单做口径不同的旁证对照 | 门控未触发 |

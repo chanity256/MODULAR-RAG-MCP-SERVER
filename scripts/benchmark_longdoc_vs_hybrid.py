@@ -568,6 +568,17 @@ def run_benchmark(
                         "metrics": metrics,
                         "stage_ms": {s["stage"]: s["elapsed_ms"] for s in trace.stages},
                         "answer_chars": len(answer),
+                        # LB3 盲审输入：回答原文 + 送入生成的证据（§3.6）
+                        "answer": answer,
+                        "evidence": [
+                            {
+                                "chunk_id": r.chunk_id,
+                                "text": r.text,
+                                "source_path": r.metadata.get("source_path"),
+                                "score": r.score,
+                            }
+                            for r in selected
+                        ],
                     }
                     all_records.append(rec)
                     with records_path.open("a", encoding="utf-8") as fh:
