@@ -303,6 +303,7 @@ def run_judging(
     """
     records_path = run_dir / "records.jsonl"
     rows = [json.loads(l) for l in records_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = [r for r in rows if not r.get("error")]  # 检索失败的行无回答可判
     questions = _question_index(suites)
     forbidden = list(groups)
 

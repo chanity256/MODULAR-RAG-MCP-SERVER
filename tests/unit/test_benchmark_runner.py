@@ -384,6 +384,91 @@ class TestRunBenchmark:
         recs = [json.loads(l) for l in (out_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()]
         assert any("retrieval" in r["stage_ms"] for r in recs)
 
+    def test_retrieval_error_recorded_not_fatal(self, tmp_path):
+        """LB4 韧性：单题检索异常记录 error 行并继续，不聚合进指标。"""
+        suite = _suite_file(tmp_path, self._questions())
+
+        class _FlakyRetriever:
+            def __init__(self):
+                self.calls = 0
+
+            def retrieve(self, query, *, collection=None, top_k=None, trace=None):
+                self.calls += 1
+                if "q1" in query:
+                    raise TimeoutError("sidecar timeout after 240.0s")
+                from core.chat.retriever import ChatRetrievalResult
+
+                return ChatRetrievalResult(results=[])
+
+        retrievers = {g: _FlakyRetriever() for g in (bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD)}
+        gens = {g: _FakeGen(max_chunks=8) for g in (bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD)}
+
+        def factory(group, budget):
+            return {"retriever": retrievers[group], "generator": gens[group], "gen_chunks": 8}
+
+        settings = SimpleNamespace(chat=SimpleNamespace(max_context_chunks=8))
+        out_dir = tmp_path / "run"
+        summary = bench.run_benchmark(
+            suites={"S": suite}, collections={"S": "lb_x"},
+            groups=[bench.GROUP_LONGDOC_PROD, bench.GROUP_HYBRID_PROD], rounds=1,
+            settings=settings, out_dir=out_dir, top_k=8, dry_run=True,
+            records={"lb_x": []}, retriever_factory=factory,
+        )
+        recs = [json.loads(l) for l in (out_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()]
+        errors = [r for r in recs if r.get("error")]
+        # q1 × 2 组（LongDoc 每轮真实调用；Hybrid 首轮）= 2 条 error 行
+        assert len(errors) == 2
+        assert all("TimeoutError" in r["error"] for r in errors)
+        # q2 正常完成
+        ok = [r for r in recs if not r.get("error")]
+        assert {r["question_id"] for r in ok} == {"Q2"}
+        cell = summary["summary"]["S"][f"{bench.GROUP_LONGDOC_PROD}/locate"]
+        assert cell["n"] == 1  # 仅 q2 计入聚合
+        assert cell["n_errors"] == 1
+
+    def test_resume_skips_existing_records(self, tmp_path):
+        """LB4 续跑：已有 (suite, 题, 组, 轮) 不重复执行，汇总包含历史行。"""
+        suite = _suite_file(tmp_path, self._questions())
+        raw = "header line\nevidence text\ntail line\n"
+        chunk_id = _gen_id(DOC_HASH, 1, "evidence text")
+        records = {"lb_x": [
+            {"id": chunk_id, "text": "evidence text",
+             "metadata": {"source_path": "data/documents/a.md", "collection": "lb_x",
+                          "chunk_index": 1}},
+        ]}
+        mapper = bench.PageSpanMapper(
+            settings=None, records=records,
+            load_raw=lambda src: (DOC_HASH, raw, None),
+            chunker=_ScriptedChunker([("header line", 0), ("evidence text", 1), ("tail line", 2)]),
+        )
+        results_by_q = {"q1": [_res(chunk_id, route="hybrid", text="evidence text",
+                                    source_path="data/documents/a.md", collection="lb_x")],
+                        "q2": [_res(chunk_id, route="hybrid", text="evidence text",
+                                    source_path="data/documents/a.md", collection="lb_x")]}
+        retriever = _ScriptedRetriever(results_by_q)
+        gens = {g: _FakeGen(max_chunks=8) for g in (bench.GROUP_HYBRID_PROD,)}
+
+        def factory(group, budget):
+            return {"retriever": retriever, "generator": gens[group], "gen_chunks": 8}
+
+        settings = SimpleNamespace(chat=SimpleNamespace(max_context_chunks=8))
+        out_dir = tmp_path / "run"
+        common = dict(
+            suites={"S": suite}, collections={"S": "lb_x"},
+            groups=[bench.GROUP_HYBRID_PROD], rounds=1,
+            settings=settings, out_dir=out_dir, top_k=8, dry_run=True,
+            records=records, retriever_factory=factory, mapper=mapper,
+        )
+        bench.run_benchmark(**common)
+        calls_after_first_run = len(retriever.calls)
+        assert calls_after_first_run == 2
+        # 续跑：不再发任何检索调用
+        summary = bench.run_benchmark(**common)
+        assert len(retriever.calls) == calls_after_first_run
+        lines = (out_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 2  # 无重复行
+        assert summary["summary"]["S"][f"{bench.GROUP_HYBRID_PROD}/locate"]["n"] == 2
+
 
 # ---------------------------------------------------------------------------
 # CLI 门控
