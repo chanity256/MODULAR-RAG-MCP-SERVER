@@ -71,6 +71,8 @@ GROUP_LONGDOC_PROD = "LongDoc-Prod"
 HYBRID_GROUPS = (GROUP_HYBRID_PROD, GROUP_HYBRID_NORERANK, GROUP_HYBRID_BUDGET)
 GATED_GROUPS = (GROUP_HYBRID_PROD, GROUP_HYBRID_NORERANK, GROUP_HYBRID_BUDGET, GROUP_LONGDOC_PROD)
 DEFAULT_COLLECTION = "knowledge_hub"
+# 断网/服务不可用熔断阈值：连续单元格失败达到该数即停止本轮（剩余留给续跑重试）
+ERROR_CIRCUIT_BREAK = 5
 
 
 # ---------------------------------------------------------------------------
@@ -508,14 +510,16 @@ def run_benchmark(
     records_path = out_dir / "records.jsonl"
     all_records: list[dict[str, Any]] = []
     summary: dict[str, Any] = {}
-    # 断点续跑：已有 records.jsonl 时载入已完成 (suite, 题, 组, 轮)，跳过重复执行
+    # 断点续跑：已有 records.jsonl 时载入已完成 (suite, 题, 组, 轮)，跳过重复执行。
+    # error 行不算完成——续跑时重试（原 error 行保留在文件里作审计，聚合时排除）。
     done_keys: set[tuple[str, str, str, int]] = set()
     if records_path.exists():
         for line in records_path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 row = json.loads(line)
                 all_records.append(row)
-                done_keys.add((row["suite"], row["question_id"], row["group"], row["round"]))
+                if not row.get("error"):
+                    done_keys.add((row["suite"], row["question_id"], row["group"], row["round"]))
 
     for suite, suite_path in suites.items():
         questions = [json.loads(l) for l in suite_path.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -538,6 +542,8 @@ def run_benchmark(
             else:
                 components[group] = build_components(settings, group, budget_chunks=budget)
         cache: dict[tuple[str, str], list[RetrievalResult]] = {}
+        consecutive_errors = 0
+        circuit_open = False
         for q in questions:
             gold = q["gold_spans"]
             for group in ordered_groups:
@@ -546,6 +552,8 @@ def run_benchmark(
                     key = (q["id"], group)
                     if (suite, q["id"], group, round_no) in done_keys:
                         continue  # 断点续跑：跳过已落盘的 (suite, 题, 组, 轮)
+                    if circuit_open:
+                        break  # 熔断：跳过剩余单元格，未执行题留给下次续跑重试
                     trace = TraceContext(trace_type="query", metadata={"suite": suite, "group": group})
                     t0 = time.perf_counter()
                     try:
@@ -584,21 +592,57 @@ def run_benchmark(
                         all_records.append(rec)
                         with records_path.open("a", encoding="utf-8") as fh:
                             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        # 断网/服务不可用熔断：连续失败达到阈值即停止执行，
+                        # 剩余单元格留给下次续跑（error 单元格会重试，见 done_keys）。
+                        consecutive_errors += 1
+                        if consecutive_errors >= ERROR_CIRCUIT_BREAK:
+                            circuit_open = True
                         continue
                     retrieval_ms = round((time.perf_counter() - t0) * 1000, 3)
                     t1 = time.perf_counter()
                     selected = comp["generator"].select(results)
                     # 生成侧瞬时网络错误重试（SSL EOF / 连接中断，LB1/PI 先例），重试耗尽按 error 行处置
-                    answer = ""
-                    for _attempt in range(3):
-                        try:
-                            answer = "".join(comp["generator"].stream(q["question"], results, trace=trace))
-                            break
-                        except Exception:
-                            if _attempt == 2:
-                                raise
-                            time.sleep(5.0 * (_attempt + 1))
-                    gen_ms = round((time.perf_counter() - t1) * 1000, 3)
+                    try:
+                        answer = ""
+                        for _attempt in range(3):
+                            try:
+                                answer = "".join(comp["generator"].stream(q["question"], results, trace=trace))
+                                break
+                            except Exception:
+                                if _attempt == 2:
+                                    raise
+                                time.sleep(5.0 * (_attempt + 1))
+                        gen_ms = round((time.perf_counter() - t1) * 1000, 3)
+                    except Exception as exc:
+                        rec = {
+                            "suite": suite,
+                            "type": q["type"],
+                            "question_id": q["id"],
+                            "group": group,
+                            "round": round_no,
+                            "cached": cached,
+                            "n_results": len(results),
+                            "context_chars": sum(len(r.text) for r in selected),
+                            "gen_chunks": comp.get("gen_chunks"),
+                            "retrieval_ms": retrieval_ms,
+                            "generation_ms": round((time.perf_counter() - t1) * 1000, 3),
+                            "llm_call_count": None,
+                            "total_llm_tokens": None,
+                            "metrics": None,
+                            "stage_ms": {s["stage"]: s["elapsed_ms"] for s in trace.stages},
+                            "answer_chars": 0,
+                            "answer": "",
+                            "evidence": [],
+                            "error": f"{type(exc).__name__}: {exc}"[:300],
+                        }
+                        all_records.append(rec)
+                        with records_path.open("a", encoding="utf-8") as fh:
+                            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        consecutive_errors += 1
+                        if consecutive_errors >= ERROR_CIRCUIT_BREAK:
+                            circuit_open = True
+                        continue
+                    consecutive_errors = 0
                     metrics = evaluate_retrieval(results, gold, k=top_k, mapper=mapper)
                     ld_meta = results[0].metadata if results and results[0].metadata.get("retrieval_route") == "longdoc" else {}
                     rec = {
@@ -634,7 +678,8 @@ def run_benchmark(
                     with records_path.open("a", encoding="utf-8") as fh:
                         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
         summary[suite] = _aggregate(all_records, suite)
-    out = {"summary": summary, "groups": list(groups), "rounds": rounds, "top_k": top_k}
+    out = {"summary": summary, "groups": list(groups), "rounds": rounds, "top_k": top_k,
+           "circuit_open": circuit_open}
     (out_dir / "summary.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 
@@ -679,9 +724,14 @@ def _aggregate(records: list[dict[str, Any]], suite: str) -> dict[str, Any]:
     """
     out: dict[str, Any] = {}
     subset = [r for r in records if r["suite"] == suite and not r.get("error")]
+    # error 行计数排除已被成功行取代的（续跑重试成功的单元格；原 error 行保留在文件作审计）
+    ok_keys = {
+        (r["suite"], r["question_id"], r["group"], r["round"])
+        for r in records if not r.get("error")
+    }
     errors: dict[tuple[str, str], int] = {}
     for r in records:
-        if r["suite"] == suite and r.get("error"):
+        if r["suite"] == suite and r.get("error") and (r["suite"], r["question_id"], r["group"], r["round"]) not in ok_keys:
             errors[(r["group"], r["type"])] = errors.get((r["group"], r["type"]), 0) + 1
     by_cell: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for r in subset:
