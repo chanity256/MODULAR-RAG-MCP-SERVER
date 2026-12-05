@@ -508,6 +508,14 @@ def run_benchmark(
     records_path = out_dir / "records.jsonl"
     all_records: list[dict[str, Any]] = []
     summary: dict[str, Any] = {}
+    # 断点续跑：已有 records.jsonl 时载入已完成 (suite, 题, 组, 轮)，跳过重复执行
+    done_keys: set[tuple[str, str, str, int]] = set()
+    if records_path.exists():
+        for line in records_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                row = json.loads(line)
+                all_records.append(row)
+                done_keys.add((row["suite"], row["question_id"], row["group"], row["round"]))
 
     for suite, suite_path in suites.items():
         questions = [json.loads(l) for l in suite_path.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -517,7 +525,7 @@ def run_benchmark(
             coll_records = mapper._records_for(collection)
         budget: int | None = None
         if GROUP_HYBRID_BUDGET in groups:
-            longdoc_rec = [r for r in all_records if r["group"] == GROUP_LONGDOC_PROD and r["suite"] == suite]
+            longdoc_rec = [r for r in all_records if r["group"] == GROUP_LONGDOC_PROD and r["suite"] == suite and not r.get("error")]
             if longdoc_rec:
                 c_bar = statistics.mean(r["context_chars"] for r in longdoc_rec)
                 budget = max(1, -(-int(c_bar) // int(_avg_chunk_chars(mapper, collection, coll_records))))
@@ -535,19 +543,48 @@ def run_benchmark(
             for group in ordered_groups:
                 comp = components[group]
                 for round_no in range(1, rounds + 1):
+                    key = (q["id"], group)
+                    if (suite, q["id"], group, round_no) in done_keys:
+                        continue  # 断点续跑：跳过已落盘的 (suite, 题, 组, 轮)
                     trace = TraceContext(trace_type="query", metadata={"suite": suite, "group": group})
                     t0 = time.perf_counter()
-                    key = (q["id"], group)
-                    if group in HYBRID_GROUPS and key in cache:
-                        results = cache[key]  # D5：Hybrid 检索确定，首轮缓存复用
-                        cached = True
-                    else:
-                        results = comp["retriever"].retrieve(
-                            q["question"], collection=collection, top_k=top_k, trace=trace
-                        ).results
-                        if group in HYBRID_GROUPS:
-                            cache[key] = results
-                        cached = False
+                    try:
+                        if group in HYBRID_GROUPS and key in cache:
+                            results = cache[key]  # D5：Hybrid 检索确定，首轮缓存复用
+                            cached = True
+                        else:
+                            results = comp["retriever"].retrieve(
+                                q["question"], collection=collection, top_k=top_k, trace=trace
+                            ).results
+                            if group in HYBRID_GROUPS:
+                                cache[key] = results
+                            cached = False
+                    except Exception as exc:  # 单题失败不打死全局：记录 error 行继续（LB4 实测韧性）
+                        rec = {
+                            "suite": suite,
+                            "type": q["type"],
+                            "question_id": q["id"],
+                            "group": group,
+                            "round": round_no,
+                            "cached": False,
+                            "n_results": 0,
+                            "context_chars": 0,
+                            "gen_chunks": comp.get("gen_chunks"),
+                            "retrieval_ms": round((time.perf_counter() - t0) * 1000, 3),
+                            "generation_ms": 0.0,
+                            "llm_call_count": None,
+                            "total_llm_tokens": None,
+                            "metrics": None,
+                            "stage_ms": {s["stage"]: s["elapsed_ms"] for s in trace.stages},
+                            "answer_chars": 0,
+                            "answer": "",
+                            "evidence": [],
+                            "error": f"{type(exc).__name__}: {exc}"[:300],
+                        }
+                        all_records.append(rec)
+                        with records_path.open("a", encoding="utf-8") as fh:
+                            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        continue
                     retrieval_ms = round((time.perf_counter() - t0) * 1000, 3)
                     t1 = time.perf_counter()
                     selected = comp["generator"].select(results)
@@ -626,9 +663,17 @@ def _dry_run_components(group: str, budget: int | None, settings: Any) -> dict[s
 
 
 def _aggregate(records: list[dict[str, Any]], suite: str) -> dict[str, Any]:
-    """按 group × type 聚合（均值/方差 + 延迟分位，§3.4 ④）。"""
+    """按 group × type 聚合（均值/方差 + 延迟分位，§3.4 ④）。
+
+    error 行（单题检索/生成失败，如 sidecar 超时）不计入聚合，
+    以 ``n_errors`` 单独报告。
+    """
     out: dict[str, Any] = {}
-    subset = [r for r in records if r["suite"] == suite]
+    subset = [r for r in records if r["suite"] == suite and not r.get("error")]
+    errors: dict[tuple[str, str], int] = {}
+    for r in records:
+        if r["suite"] == suite and r.get("error"):
+            errors[(r["group"], r["type"])] = errors.get((r["group"], r["type"]), 0) + 1
     by_cell: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for r in subset:
         by_cell.setdefault((r["group"], r["type"]), []).append(r)
@@ -639,6 +684,7 @@ def _aggregate(records: list[dict[str, Any]], suite: str) -> dict[str, Any]:
         lat = [r["retrieval_ms"] + r["generation_ms"] for r in rows]
         out[f"{group}/{qtype}"] = {
             "n": len(rows),
+            "n_errors": errors.get((group, qtype), 0),
             "recall_norm_mean": round(statistics.mean(col("recall_norm")), 6),
             "recall_norm_stdev": round(statistics.stdev(col("recall_norm")), 6) if len(rows) > 1 else 0.0,
             "precision_mean": round(statistics.mean(col("precision")), 6),
