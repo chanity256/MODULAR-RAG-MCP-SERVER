@@ -588,7 +588,16 @@ def run_benchmark(
                     retrieval_ms = round((time.perf_counter() - t0) * 1000, 3)
                     t1 = time.perf_counter()
                     selected = comp["generator"].select(results)
-                    answer = "".join(comp["generator"].stream(q["question"], results, trace=trace))
+                    # 生成侧瞬时网络错误重试（SSL EOF / 连接中断，LB1/PI 先例），重试耗尽按 error 行处置
+                    answer = ""
+                    for _attempt in range(3):
+                        try:
+                            answer = "".join(comp["generator"].stream(q["question"], results, trace=trace))
+                            break
+                        except Exception:
+                            if _attempt == 2:
+                                raise
+                            time.sleep(5.0 * (_attempt + 1))
                     gen_ms = round((time.perf_counter() - t1) * 1000, 3)
                     metrics = evaluate_retrieval(results, gold, k=top_k, mapper=mapper)
                     ld_meta = results[0].metadata if results and results[0].metadata.get("retrieval_route") == "longdoc" else {}
